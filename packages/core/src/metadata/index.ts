@@ -19,6 +19,7 @@ import { getMachineId } from "../identity/machine.js";
 import { enqueueOp } from "../storage/outbox.js";
 import { inRemoteApply } from "../storage/apply.js";
 import { createRevision } from "../revisions/index.js";
+import { syncFileChunks } from "../retrieval/chunker.js";
 import type { Op } from "../storage/op.js";
 
 export interface FileRecordWithRank extends FileRecord {
@@ -302,6 +303,20 @@ export function search(filters: SearchFilters): FileRecordWithRank[] {
     }
   }
 
+  if (filters.exclude_journal) {
+    sql += ` AND NOT (
+      COALESCE(files.content_class, '') = 'journal'
+      OR (
+        files.project_id IS NULL
+        AND (
+          files.path LIKE '%/knowledge/journal/%'
+          OR files.path LIKE '%\\knowledge\\journal\\%'
+          OR files.path LIKE 'knowledge/journal/%'
+        )
+      )
+    )`;
+  }
+
   // Dictionary-wins ordering: authoritative KB hits sort above everything
   // else regardless of BM25 rank; then FTS rank; then files.id tiebreak.
   // When raw_bm25_order is true, skip reordering and use raw BM25 rank.
@@ -322,7 +337,7 @@ export function search(filters: SearchFilters): FileRecordWithRank[] {
     return stmt.all(...params) as FileRecordWithRank[];
   } catch (e: any) {
     const msg = String(e?.message ?? e);
-    if (/fts5|MATCH|malformed/i.test(msg)) {
+    if (/fts5|MATCH|malformed|no such column|unterminated string/i.test(msg)) {
       throw new FtsQueryError(`Invalid search query: ${msg}`);
     }
     throw e;
@@ -689,6 +704,7 @@ function reconcileIndex(opts: ReconcileOptions): ReconcileResult {
             // rowid if any historical delete path skipped FTS cleanup.
             ftsDelete.run(fileId);
             ftsInsert.run(fileId, r.title, r.content);
+            try { syncFileChunks(fileId, r.title, r.content); } catch {}
             if (storageType === "local") {
               createRevision(db, {
                 fileId,
@@ -705,6 +721,7 @@ function reconcileIndex(opts: ReconcileOptions): ReconcileResult {
           updateStmt.run(r.hash, storedContent, existing.id);
           ftsDelete.run(existing.id);
           ftsInsert.run(existing.id, r.title, r.content);
+          try { syncFileChunks(existing.id, r.title, r.content); } catch {}
           if (storageType === "local") {
             createRevision(db, {
               fileId: existing.id,

@@ -25,6 +25,34 @@ export function bucketOf(folder: string | null | undefined): KbBucket | null {
 }
 
 /**
+ * True if the folder path is the `journal` bucket or a subfolder inside it.
+ */
+export function isJournalFolder(folder: string | null | undefined): boolean {
+  return bucketOf(folder) === "journal";
+}
+
+/**
+ * True if a file belongs to the agent journal (either classified as
+ * `content_class === "journal"` or residing under `<KB>/journal/`).
+ */
+export function isJournalFile(
+  file: { project_id?: number | null; content_class?: string | null; path?: string | null },
+  knowledgeBasePath?: string | null
+): boolean {
+  if (file.content_class === "journal") return true;
+  if (file.project_id) return false;
+  const p = (file.path ?? "").replace(/\\/g, "/");
+  if (knowledgeBasePath) {
+    const base = knowledgeBasePath.replace(/\\/g, "/").replace(/\/+$/, "") + "/";
+    if (p.startsWith(base)) {
+      const rel = p.slice(base.length);
+      return rel === "journal" || rel.startsWith("journal/");
+    }
+  }
+  return /(?:^|\/)knowledge\/journal(?:\/|$)/i.test(p);
+}
+
+/**
  * True if the folder is a root KB folder (e.g. "journal", "knowledge", "mermaid", "html", or any top-level folder).
  * Root knowledge folders cannot be deleted.
  */

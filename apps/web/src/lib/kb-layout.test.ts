@@ -1,5 +1,14 @@
 import { describe, test, expect } from "vitest";
-import { bucketOf, isRootKnowledgeFolder, formatForFolder, isHtmlResources, acceptForFolder, fileFitsFolder } from "./kb-layout";
+import {
+  bucketOf,
+  isRootKnowledgeFolder,
+  formatForFolder,
+  isHtmlResources,
+  acceptForFolder,
+  fileFitsFolder,
+  isJournalFolder,
+  isJournalFile,
+} from "./kb-layout";
 
 describe("kb-layout", () => {
   test("isRootKnowledgeFolder detects root folders and allows subfolders", () => {
@@ -68,5 +77,38 @@ describe("kb-layout", () => {
     expect(fileFitsFolder("pic.png", "html/resources")).toBe(true);
     expect(fileFitsFolder("random.txt", "html/resources/nested")).toBe(true);
     expect(fileFitsFolder("thing.txt", null)).toBe(true);
+  });
+
+  test("isJournalFolder detects journal root and subfolders", () => {
+    expect(isJournalFolder("journal")).toBe(true);
+    expect(isJournalFolder("journal/2026")).toBe(true);
+    expect(isJournalFolder("journal\\2026")).toBe(true);
+    expect(isJournalFolder("knowledge")).toBe(false);
+    expect(isJournalFolder(null)).toBe(false);
+  });
+
+  test("isJournalFile detects journal files by content_class or path", () => {
+    expect(isJournalFile({ content_class: "journal", path: "/tmp/anything.md" })).toBe(true);
+    expect(
+      isJournalFile(
+        { project_id: null, content_class: null, path: "/data/kb/journal/2026/09.md" },
+        "/data/kb"
+      )
+    ).toBe(true);
+    expect(
+      isJournalFile({ project_id: null, content_class: null, path: "/data/knowledge/journal/demo/entry.md" })
+    ).toBe(true);
+    expect(
+      isJournalFile(
+        { project_id: 1, content_class: null, path: "/repo/knowledge/journal/entry.md" },
+        "/data/kb"
+      )
+    ).toBe(false);
+    expect(
+      isJournalFile(
+        { project_id: null, content_class: "note", path: "/data/kb/knowledge/notes/a.md" },
+        "/data/kb"
+      )
+    ).toBe(false);
   });
 });

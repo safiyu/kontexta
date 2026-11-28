@@ -10,6 +10,8 @@ import { routeQueryIntent } from "../decision/intent-router.js";
 import { evaluateSufficiency } from "../decision/sufficiency.js";
 import type { RerankCandidate, ScoredCandidate } from "../rerank/types.js";
 import type { FileRecordWithRank } from "../metadata/index.js";
+import { hybridSearch, selectBestLexicalChunk, type BestChunkHit, type HybridMatch } from "../retrieval/hybrid.js";
+import type { EmbedFn } from "../inference/embeddings.js";
 
 export type BundleFormat = "xml" | "markdown";
 
@@ -32,6 +34,12 @@ export interface BundleOptions {
   model?: string;
   /** Override the reranker hard timeout (ms). */
   timeout_ms?: number;
+  /** When true, combine FTS5 BM25 with vector similarity via RRF. */
+  hybrid?: boolean;
+  /** When true, pack only the best matching heading-aware section(s) instead of full files. */
+  chunk_level?: boolean;
+  /** Optional embedding function override (for testing/custom runtimes). */
+  embedFn?: EmbedFn;
 }
 
 export interface BundleIncludedItem {
@@ -40,6 +48,8 @@ export interface BundleIncludedItem {
   est_tokens: number;
   /** Final reranked score, if reranking was applied */
   rerank_score?: number;
+  section?: string;
+  lines?: string;
 }
 
 export interface BundleSkippedItem extends BundleIncludedItem {
@@ -69,6 +79,8 @@ interface DocFields {
   project: string;
   tags: string[];
   content: string;
+  section?: string;
+  lines?: string;
 }
 
 function getProjectName(projectId: number | null): string {
@@ -107,7 +119,9 @@ function renderXml(docs: DocFields[]): string {
   const inner = docs
     .map((d, i) => {
       const tagsAttr = d.tags.join(",");
-      return `  <document index="${i + 1}" id="${d.id}" path="${escapeXmlAttr(d.path)}" project="${escapeXmlAttr(d.project)}" tags="${escapeXmlAttr(tagsAttr)}"><![CDATA[
+      const secAttr = d.section ? ` section="${escapeXmlAttr(d.section)}"` : "";
+      const linesAttr = d.lines ? ` lines="${escapeXmlAttr(d.lines)}"` : "";
+      return `  <document index="${i + 1}" id="${d.id}" path="${escapeXmlAttr(d.path)}" project="${escapeXmlAttr(d.project)}" tags="${escapeXmlAttr(tagsAttr)}"${secAttr}${linesAttr}><![CDATA[
 ${escapeForCdata(d.content)}
 ]]></document>`;
     })
@@ -123,7 +137,10 @@ function renderMarkdown(docs: DocFields[]): string {
       const metaParts: string[] = [];
       if (d.project) metaParts.push(`project: ${d.project}`);
       if (d.tags.length) metaParts.push(`tags: ${d.tags.join(", ")}`);
-      const lines: string[] = [`## [${d.id}] ${d.path}`];
+      const locSuffix = d.section
+        ? ` — ${d.section}${d.lines ? ` (L${d.lines})` : ""}`
+        : "";
+      const lines: string[] = [`## [${d.id}] ${d.path}${locSuffix}`];
       if (metaParts.length) lines.push(`_${metaParts.join(" · ")}_`);
       lines.push("", `${fence}md`, d.content, fence);
       return lines.join("\n");
@@ -155,13 +172,36 @@ export async function bundleSearch(
     }
   }
 
-  // Step 2: Fetch candidate pool (unbiased BM25 if reranking)
+  // Step 2: Fetch candidate pool (hybrid BM25+Vector when enabled, else BM25)
   const candidateLimit = opts.candidate_limit ?? (opts.rerank ? Math.max(filters.limit ?? 30, 30) : (filters.limit ?? 1000));
-  let hits: FileRecordWithRank[];
-  if (opts.rerank) {
+  let hits: Array<FileRecordWithRank | HybridMatch>;
+  const bestChunkMap = new Map<number, BestChunkHit>();
+
+  if (opts.hybrid) {
+    const hybridRes = await hybridSearch({
+      ...filters,
+      limit: candidateLimit,
+      raw_bm25_order: !!opts.rerank,
+      embedFn: opts.embedFn,
+    });
+    hits = hybridRes.matches;
+    for (const h of hybridRes.matches) {
+      if (h.best_chunk) bestChunkMap.set(h.id, h.best_chunk);
+    }
+  } else if (opts.rerank) {
     hits = search({ ...filters, limit: candidateLimit, raw_bm25_order: true });
   } else {
     hits = search({ ...filters, limit: filters.limit ?? 1000 });
+  }
+
+  if (!opts.hybrid && opts.chunk_level && hits.length > 0) {
+    const lexicalChunks = selectBestLexicalChunk(
+      hits.map((h) => h.id),
+      filters.query
+    );
+    for (const [fid, chunk] of lexicalChunks.entries()) {
+      bestChunkMap.set(fid, chunk);
+    }
   }
 
   // Step 3: Neural reranking pipeline (only when enabled and hits exist)
@@ -177,16 +217,27 @@ export async function bundleSearch(
   const contentMap = new Map<number, string>();
 
   if (opts.rerank && hits.length > 0) {
-    // Read content for candidates so cross-encoder can evaluate passages
+    // Read content (or best heading-aware chunk passage) so cross-encoder evaluates relevant text
     const candidatesWithContent: RerankCandidate[] = [];
     for (const h of hits) {
+      const chunk = bestChunkMap.get(h.id);
       let content = "";
-      try {
-        const file = readFile(h.id);
-        content = file.content;
-        contentMap.set(h.id, file.content);
-      } catch {
-        // Ignored
+      if (chunk) {
+        content = chunk.heading_path && chunk.heading_path !== h.title
+          ? `${chunk.heading_path}\n${chunk.content}`
+          : chunk.content;
+        if (opts.chunk_level) {
+          contentMap.set(h.id, chunk.content);
+        }
+      }
+      if (!content || !opts.chunk_level) {
+        try {
+          const file = readFile(h.id);
+          contentMap.set(h.id, file.content);
+          if (!content) content = file.content;
+        } catch {
+          // Ignored
+        }
       }
       candidatesWithContent.push({
         id: h.id,
@@ -265,7 +316,8 @@ export async function bundleSearch(
   let total_est_tokens = 0;
 
   for (const candidate of rankedCandidates) {
-    let content = contentMap.get(candidate.id);
+    const chunk = opts.chunk_level ? bestChunkMap.get(candidate.id) : undefined;
+    let content = chunk ? chunk.content : contentMap.get(candidate.id);
     if (content === undefined) {
       try {
         const file = readFile(candidate.id);
@@ -277,6 +329,8 @@ export async function bundleSearch(
     }
 
     const est = estimateTokensFromString(content);
+    const section = chunk?.heading_path || undefined;
+    const lines = chunk ? `${chunk.line_start}-${chunk.line_end}` : undefined;
 
     if (total_est_tokens + est > max_tokens) {
       skipped.push({
@@ -284,6 +338,8 @@ export async function bundleSearch(
         path: candidate.path,
         est_tokens: est,
         rerank_score: "final_score" in candidate ? candidate.final_score : undefined,
+        ...(section ? { section } : {}),
+        ...(lines ? { lines } : {}),
         reason: "would_exceed_budget",
       });
       continue;
@@ -295,12 +351,16 @@ export async function bundleSearch(
       project: getProjectName(candidate.project_id ?? null),
       tags: getTagNames(candidate.id),
       content,
+      ...(section ? { section } : {}),
+      ...(lines ? { lines } : {}),
     });
     included.push({
       id: candidate.id,
       path: candidate.path,
       est_tokens: est,
       rerank_score: "final_score" in candidate ? candidate.final_score : undefined,
+      ...(section ? { section } : {}),
+      ...(lines ? { lines } : {}),
     });
     total_est_tokens += est;
   }

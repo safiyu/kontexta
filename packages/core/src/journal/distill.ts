@@ -9,6 +9,7 @@ import { readHighWater, writeHighWater } from "./high-water.js";
 import { upsertJournalMeta, openTasksForProject, gitRefsForFiles } from "./repository.js";
 import { getDatabase } from "../db/index.js";
 import { createRevision } from "../revisions/index.js";
+import { syncFileChunks } from "../retrieval/chunker.js";
 import type { ExtraPatternDef } from "./patterns/extra-loader.js";
 import { acquireCooldown, releaseCooldown } from "./cooldown.js";
 import { splitBucketsOnPivots } from "./pivot.js";
@@ -516,6 +517,7 @@ function ensureFileRecord(filePath: string, title: string, content?: string): nu
         title,
         content
       );
+      try { syncFileChunks(existing.id, title, content, { db }); } catch {}
 
       createRevision(db, {
         fileId: existing.id,
@@ -541,6 +543,7 @@ function ensureFileRecord(filePath: string, title: string, content?: string): nu
       title,
       content
     );
+    try { syncFileChunks(fileId, title, content, { db }); } catch {}
 
     createRevision(db, {
       fileId,

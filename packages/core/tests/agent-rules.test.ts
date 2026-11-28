@@ -53,7 +53,7 @@ describe("agent-rules constants", () => {
 
   it("SCAFFOLDS covers every supported agent and returns a path + header", () => {
     const project = { name: "Demo", description: "x" } as any;
-    for (const agent of ["claude-code", "codex", "gemini", "cursor", "continue", "aider", "cline", "copilot", "generic"] as const) {
+    for (const agent of ["claude-code", "codex", "gemini", "antigravity", "cursor", "windsurf", "opencode", "continue", "aider", "cline", "copilot", "generic"] as const) {
       const s = SCAFFOLDS[agent];
       expect(s).toBeTruthy();
       expect(s.path).toMatch(/.+/);
@@ -62,10 +62,12 @@ describe("agent-rules constants", () => {
     }
     expect(SCAFFOLDS["claude-code"].path).toBe("CLAUDE.md");
     expect(SCAFFOLDS.codex.path).toBe("AGENTS.md");
+    expect(SCAFFOLDS.windsurf.path).toBe("AGENTS.md");
+    expect(SCAFFOLDS.opencode.path).toBe("AGENTS.md");
     expect(SCAFFOLDS.gemini.path).toBe("GEMINI.md");
     expect(SCAFFOLDS.cursor.path).toBe(".cursor/rules/kontexta.mdc");
     expect(SCAFFOLDS.continue.path).toBe(".continue/rules/kontexta.md");
-    expect(SCAFFOLDS.generic.path).toBe("CLAUDE.md");
+    expect(SCAFFOLDS.generic.path).toBe("AGENTS.md");
   });
 });
 
@@ -282,6 +284,38 @@ describe("syncAgentRules", () => {
     expect(content).toContain("# Demo");
     expect(content).toContain("A demo project");
     expect(content).toContain(`<!-- BEGIN kontexta:rules v${RULE_BLOCK_VERSION} -->`);
+  });
+
+  it("create mode: scaffolds AGENTS.md when targetAgent='generic' and preserves existing user content on re-run", () => {
+    const created = syncAgentRules({ projectPath: dir, project, files: [], targetAgent: "generic" });
+    expect(created.written.find((w) => w.path === "AGENTS.md")).toEqual({
+      path: "AGENTS.md",
+      action: "created",
+      version: RULE_BLOCK_VERSION,
+    });
+    const agentsPath = join(dir, "AGENTS.md");
+    expect(readFileSync(agentsPath, "utf8")).toContain(`<!-- BEGIN kontexta:rules v${RULE_BLOCK_VERSION} -->`);
+
+    // Calling create mode when AGENTS.md already exists without a rules marker preserves existing content
+    writeFileSync(agentsPath, "# Custom Project Notes\n\nKeep me intact.\n");
+    const updated = syncAgentRules({ projectPath: dir, project, files: [], targetAgent: "generic" });
+    expect(updated.written.find((w) => w.path === "AGENTS.md")).toEqual({
+      path: "AGENTS.md",
+      action: "updated",
+      version: RULE_BLOCK_VERSION,
+    });
+    const after = readFileSync(agentsPath, "utf8");
+    expect(after).toContain("# Custom Project Notes");
+    expect(after).toContain("Keep me intact.");
+    expect(after).toContain(`<!-- BEGIN kontexta:rules v${RULE_BLOCK_VERSION} -->`);
+
+    // Calling again when already at current version skips cleanly
+    const skipped = syncAgentRules({ projectPath: dir, project, files: [], targetAgent: "generic" });
+    expect(skipped.written.find((w) => w.path === "AGENTS.md")).toEqual({
+      path: "AGENTS.md",
+      action: "skipped",
+      version: RULE_BLOCK_VERSION,
+    });
   });
 
   it("create mode: scaffolds nested .cursor/rules/kontexta.mdc with frontmatter", () => {

@@ -11,6 +11,7 @@ import { isSyncablePath, toRelPath } from "../storage/paths.js";
 import { gidOfRow } from "../storage/gids.js";
 import type { Op } from "../storage/op.js";
 import { createRevision } from "../revisions/index.js";
+import { syncFileChunks } from "../retrieval/chunker.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -213,6 +214,7 @@ export function handleWatcherAdd(filePath: string, knowledgeDirs: string[]): voi
         // gets a local gid = <id>@<machine_id>, matching the migration-013
         // backfill and the other on-insert write routines.
         const newId = Number(result.lastInsertRowid);
+        try { syncFileChunks(newId, title, content, { db }); } catch {}
         db.prepare("UPDATE files SET gid = ? WHERE id = ?").run(
           formatGid(newId, getMachineId()),
           newId,
@@ -342,6 +344,7 @@ export function updateFileHash(filePath: string, knowledgeDirs: string[] = []): 
         }
         deleteFtsStmt.run(file.id);
         insertFtsStmt.run(file.id, file.title, content);
+        try { syncFileChunks(file.id, file.title, content, { db }); } catch {}
         // A genuine external edit (the stored hash changed) is an update from
         // this machine's point of view. Enqueue the op atomically with the
         // write (spec 1.3); no-op while applying a remote op (echo

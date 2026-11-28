@@ -22,6 +22,7 @@ import { inRemoteApply } from "../storage/apply.js";
 import type { Op } from "../storage/op.js";
 import { toRelPath, isSyncablePath } from "../storage/paths.js";
 import { gidOfRow } from "../storage/gids.js";
+import { syncFileChunks } from "../retrieval/chunker.js";
 import type { FileRecord, Destination, FileFilters, StorageType } from "../types.js";
 
 /**
@@ -370,6 +371,7 @@ export async function createFile(opts: CreateFileOptions): Promise<FileRecordWit
       // Replace FTS in case the watcher inserted first.
       deleteFtsStmt.run(id);
       ftsStmt.run(id, title, content);
+      try { syncFileChunks(id, title, content); } catch {}
 
       // Enqueue the outbound op atomically with the write (spec 1.3). No-op
       // while applying a remote op (echo suppression, spec 1.4). base_version
@@ -521,6 +523,7 @@ export async function updateFile(id: number, content: string, dataDir: string): 
       updateStmt.run(content, contentHash, id);
       deleteFtsStmt.run(id);
       insertFtsStmt.run(id, fileRecord.title, content);
+      try { syncFileChunks(id, fileRecord.title, content); } catch {}
 
       // Snapshot revision for local files
       if (fileRecord.storage_type === "local") {

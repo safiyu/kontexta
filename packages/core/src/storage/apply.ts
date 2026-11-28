@@ -35,6 +35,7 @@ import { withLock, fileLockKey } from "../util/safety.js";
 import { createRevision } from "../revisions/index.js";
 import { acquireSyncLock, releaseSyncLock, withSyncLock, type WithSyncLockOptions } from "./locks.js";
 import { addTags, removeTags, setFavorite, unregisterProject } from "../metadata/index.js";
+import { syncFileChunks } from "../retrieval/chunker.js";
 import {
   createEntity,
   updateEntity,
@@ -340,6 +341,7 @@ async function applyFileCreate(op: Op, db: Database): Promise<void> {
         title,
         content,
       );
+      try { syncFileChunks(fileId, title, content, { db }); } catch {}
 
       if (Array.isArray(payload.tags) && payload.tags.length > 0) {
         for (const tagName of payload.tags) {
@@ -438,6 +440,7 @@ async function applyFileUpdate(op: Op, db: Database): Promise<void> {
         title,
         content,
       );
+      try { syncFileChunks(fileId, title, content, { db }); } catch {}
     }).immediate();
 
     // Write to disk after DB update (for reference project files or disk mirrors)

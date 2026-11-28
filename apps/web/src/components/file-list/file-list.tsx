@@ -57,6 +57,7 @@ interface FileListProps {
   onOnboarded?: () => void;
   refreshing?: boolean;
   onNewFile: () => void;
+  showJournal?: boolean;
 }
 
 export function FileList({
@@ -78,6 +79,7 @@ export function FileList({
   onOnboarded,
   refreshing,
   onNewFile,
+  showJournal = false,
 }: FileListProps) {
   const [filter, setFilter] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -179,9 +181,19 @@ export function FileList({
         break;
     }
 
-    if (filter) {
-      const q = filter.toLowerCase();
-      result = result.filter((f) => f.title.toLowerCase().includes(q));
+    const trimmedFilter = filter.trim();
+    if (trimmedFilter) {
+      const explicitIdMatch = /^(?:#|(?:(?:file_)?id|file):\s*#?)(\d+)$/i.exec(trimmedFilter);
+      if (explicitIdMatch) {
+        const targetId = Number(explicitIdMatch[1]);
+        result = result.filter((f) => f.id === targetId);
+      } else {
+        const q = trimmedFilter.toLowerCase();
+        const bareId = /^\d+$/.test(trimmedFilter) ? Number(trimmedFilter) : null;
+        result = result.filter(
+          (f) => (bareId !== null && f.id === bareId) || f.title.toLowerCase().includes(q)
+        );
+      }
     }
 
     return result;
@@ -463,6 +475,7 @@ export function FileList({
           setUploadOpen(false);
           onUploaded?.();
         }}
+        showJournal={showJournal}
       />
       <ClipUrlDialog
         open={clipDialogOpen}

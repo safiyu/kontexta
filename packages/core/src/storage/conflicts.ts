@@ -27,6 +27,7 @@ import { getDatabase } from "../db/index.js";
 import { formatGid } from "../identity/gid.js";
 import { getMachineId, getMachineLabel } from "../identity/machine.js";
 import { withLock, fileLockKey } from "../util/safety.js";
+import { syncFileChunks } from "../retrieval/chunker.js";
 import { enqueueOp } from "./outbox.js";
 import { toRelPath, resolveSyncPath } from "./paths.js";
 import { clearLostPush } from "./versions.js";
@@ -775,6 +776,7 @@ export async function resolveConflict(
               file.title,
               conflict.remote_content
             );
+            try { syncFileChunks(file.id, file.title, conflict.remote_content, { db }); } catch {}
             if (isLocal) {
               createRevision(db, {
                 fileId: file.id,
@@ -857,6 +859,7 @@ export async function resolveConflict(
               file.title,
               mineContent
             );
+            try { syncFileChunks(file.id, file.title, mineContent, { db }); } catch {}
             if (isLocal) {
               createRevision(db, {
                 fileId: file.id,
@@ -939,6 +942,7 @@ export async function resolveConflict(
               copyTitle,
               conflict.remote_content
             );
+            try { syncFileChunks(newId, copyTitle, conflict.remote_content, { db }); } catch {}
 
             if (isLocal) {
               createRevision(db, {
@@ -1016,6 +1020,7 @@ export async function resolveConflict(
               file.title,
               mergedText
             );
+            try { syncFileChunks(file.id, file.title, mergedText, { db }); } catch {}
             if (isLocal) {
               createRevision(db, {
                 fileId: file.id,
@@ -1105,6 +1110,7 @@ function resolvePathConflict(
         );
         db.prepare("DELETE FROM fts_index WHERE rowid = ?").run(local.id);
         db.prepare("INSERT INTO fts_index (rowid, title, content) VALUES (?, ?, ?)").run(local.id, title, text);
+        try { syncFileChunks(local.id, title, text, { db }); } catch {}
         if (isLocal) {
           createRevision(db, {
             fileId: local.id,
@@ -1183,6 +1189,7 @@ function resolvePathConflict(
       }
       db.prepare("DELETE FROM fts_index WHERE rowid = ?").run(copyId);
       db.prepare("INSERT INTO fts_index (rowid, title, content) VALUES (?, ?, ?)").run(copyId, copyTitle, conflict.remote_content);
+      try { syncFileChunks(copyId, copyTitle, conflict.remote_content, { db }); } catch {}
       if (isLocal) {
         createRevision(db, {
           fileId: copyId,

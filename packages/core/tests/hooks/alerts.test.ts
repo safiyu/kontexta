@@ -100,18 +100,18 @@ describe("buildHooksBlock", () => {
 
   it("only offers admin_onboard_agent for agents the tool accepts; the rest get the CLI command", () => {
     setEnabled("claude-code", true);
-    setEnabled("windsurf", true);
+    setEnabled("hermes", true);
     const b = buildHooksBlock({ installMode: "npm", version: "5.0.0" });
     const toolList = /one of \(([^)]*)\)/.exec(b.prompt ?? "")?.[1] ?? "";
     expect(toolList).toContain("claude-code");
-    expect(toolList).not.toContain("windsurf");
-    expect(b.prompt).toContain("kontexta hooks install --agent windsurf");
+    expect(toolList).not.toContain("hermes");
+    expect(b.prompt).toContain("kontexta hooks install --agent hermes");
   });
 
   it("when no missing agent is onboardable, does not mention admin_onboard_agent at all", () => {
-    setEnabled("opencode", true);
+    setEnabled("hermes", true);
     const b = buildHooksBlock({ installMode: "npm", version: "5.0.0" });
     expect(b.prompt).not.toContain("admin_onboard_agent");
-    expect(b.prompt).toContain("kontexta hooks install --agent opencode");
+    expect(b.prompt).toContain("kontexta hooks install --agent hermes");
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { AlertCircle, Copy, Check } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { useAgents, type ToggleResult } from "@/hooks/use-agents";
@@ -34,8 +34,7 @@ export function FirstRunWizard({ open, onClose, initialStep = 1, onSaved }: Firs
   const { state, setEnabled, hooksAction, mcpAction } = useAgents();
   const [step, setStep] = useState(initialStep);
   const [sections, setSections] = useState<ProfileSections>({ name: "", role: "", vision: "", roadmap: "", preferences: "", sessionCodingStyle: "", teamMembersAndRoles: "", notes: "" });
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [seeded, setSeeded] = useState(false);
+  const [selectedOverride, setSelectedOverride] = useState<Set<string> | null>(null);
   const [results, setResults] = useState<Record<string, ToggleResult>>({});
   const [retryErrors, setRetryErrors] = useState<Record<string, string | null>>({});
   const [copied, setCopied] = useState<string | null>(null);
@@ -49,13 +48,17 @@ export function FirstRunWizard({ open, onClose, initialStep = 1, onSaved }: Firs
     setError(null);
   }, [open, initialStep]);
 
-  useEffect(() => {
-    if (state && !seeded) { setSelected(new Set(state.agents.filter((a) => a.enabled).map((a) => a.id))); setSeeded(true); }
-  }, [state, seeded]);
-
   const agents = state?.agents ?? [];
+  const selected = useMemo(
+    () => selectedOverride ?? new Set(agents.filter((a) => a.enabled).map((a) => a.id)),
+    [selectedOverride, agents],
+  );
 
-  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggle = (id: string) => setSelectedOverride((prev) => {
+    const n = new Set(prev ?? agents.filter((a) => a.enabled).map((a) => a.id));
+    if (n.has(id)) n.delete(id); else n.add(id);
+    return n;
+  });
 
   const applyAgents = async () => {
     setSaving(true); setError(null);

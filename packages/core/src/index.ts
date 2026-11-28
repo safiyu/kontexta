@@ -22,6 +22,7 @@ export {
   RULES_BLOCK_BODY,
   RULES_REFERENCE_BODY,
   KONTEXTA_MD,
+  AGENTS_MD,
   SCAFFOLDS,
   detectAgentContextFiles,
   parseMarker,
@@ -64,3 +65,4 @@ export { writeResource, readResource, listResources, deleteResource, resourceUrl
 export { sanitizeHtml } from "./reports/sanitize.js";
 export * from "./storage/index.js";
 export * from "./transfer/index.js";
+export * from "./retrieval/index.js";

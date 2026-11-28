@@ -45,6 +45,9 @@ interface FolderTreeProps {
   onSelectFile: (fileId: number) => void;
   /** Open the new-folder dialog scoped to a KB bucket (subfolder create). */
   onCreateBucketFolder?: (bucket: string) => void;
+  /** Whether the agent-managed Journal bucket and files are shown (defaults to false). */
+  showJournal?: boolean;
+  onToggleShowJournal?: () => void;
 }
 
 const FolderIcon = ({ className }: { className?: string }) => (
@@ -65,10 +68,10 @@ const FolderIcon = ({ className }: { className?: string }) => (
 // so the pane always renders them: even empty: instead of hiding buckets that
 // happen to have no files yet.
 const KB_BUCKETS: { name: string; label: string; icon: (props: { className?: string }) => ReactNode }[] = [
-  { name: "journal",   label: "Journal",   icon: (p) => <CalendarDays {...p} /> },
   { name: "knowledge", label: "Knowledge", icon: (p) => <BookText {...p} /> },
   { name: "mermaid",   label: "Mermaid",   icon: (p) => <Workflow {...p} /> },
   { name: "html",      label: "HTML",      icon: (p) => <Globe {...p} /> },
+  { name: "journal",   label: "Journal",   icon: (p) => <CalendarDays {...p} /> },
 ];
 const KB_BUCKET_NAMES = new Set(KB_BUCKETS.map((b) => b.name));
 
@@ -246,6 +249,8 @@ export function FolderTree({
   onSelectFolder,
   onSelectFile,
   onCreateBucketFolder,
+  showJournal = false,
+  onToggleShowJournal,
   selectedTag,
   tags,
   onSelectTag,
@@ -322,7 +327,7 @@ export function FolderTree({
       <TagSection tags={tags} selectedTag={selectedTag} onSelectTag={onSelectTag} />
 
       <div>
-        <div className="px-2 pt-2 pb-1">
+        <div className="flex items-center justify-between px-2 pt-2 pb-1">
           <button
             onClick={onSelectKnowledge}
             className={`text-[12px] uppercase tracking-wider transition-colors ${
@@ -334,6 +339,23 @@ export function FolderTree({
           >
             Knowledge
           </button>
+          {onToggleShowJournal && (
+            <button
+              type="button"
+              onClick={onToggleShowJournal}
+              aria-pressed={showJournal}
+              aria-label={showJournal ? "Hide journal" : "Show journal"}
+              title={showJournal ? "Hide agent journal files" : "Show agent journal files"}
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wider transition-colors ${
+                showJournal
+                  ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
+                  : "text-[var(--text-secondary)]/60 hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <CalendarDays className="w-3 h-3 shrink-0" aria-hidden />
+              <span>Journal</span>
+            </button>
+          )}
         </div>
         <div className="space-y-0.5">
           {(() => {
@@ -360,6 +382,10 @@ export function FolderTree({
               files: [],
             });
 
+            const visibleBuckets = showJournal
+              ? KB_BUCKETS
+              : KB_BUCKETS.filter((b) => b.name !== "journal");
+
             return (
               <>
                 {rootFiles.map((file) => {
@@ -380,7 +406,7 @@ export function FolderTree({
                     />
                   );
                 })}
-                {KB_BUCKETS.map((bucket) => {
+                {visibleBuckets.map((bucket) => {
                   const node = bucketByName.get(bucket.name) ?? emptyBucketNode(bucket.name);
                   const isEmpty = node.children.length === 0 && node.files.length === 0;
                   return (

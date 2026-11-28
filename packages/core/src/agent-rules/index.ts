@@ -73,7 +73,19 @@ export const POST_TOOL_USE_HOOK_SNIPPET = JSON.stringify({
   },
 }, null, 2);
 
-export type AgentId = "claude-code" | "codex" | "gemini" | "antigravity" | "cursor" | "continue" | "aider" | "cline" | "copilot" | "generic";
+export type AgentId =
+  | "claude-code"
+  | "codex"
+  | "gemini"
+  | "antigravity"
+  | "cursor"
+  | "windsurf"
+  | "opencode"
+  | "continue"
+  | "aider"
+  | "cline"
+  | "copilot"
+  | "generic";
 
 interface ProjectMeta {
   name: string;
@@ -85,18 +97,23 @@ interface ScaffoldDef {
   header: (project: ProjectMeta) => string;
 }
 
+/** Cross-agent standard instructions filename (OpenAI Codex, Windsurf, OpenCode, etc.). */
+export const AGENTS_MD = "AGENTS.md";
+
 const claudeStyleHeader = (p: ProjectMeta) =>
   p.description ? `# ${p.name}\n\n${p.description}\n\n` : `# ${p.name}\n\n`;
 
 export const SCAFFOLDS: Record<AgentId, ScaffoldDef> = {
   "claude-code": { path: "CLAUDE.md", header: claudeStyleHeader },
-  codex:         { path: "AGENTS.md", header: claudeStyleHeader },
+  codex:         { path: AGENTS_MD, header: claudeStyleHeader },
   gemini:        { path: "GEMINI.md", header: claudeStyleHeader },
   antigravity:   { path: "ANTIGRAVITY.md", header: claudeStyleHeader },
   cursor:        {
     path: ".cursor/rules/kontexta.mdc",
     header: (p) => `---\ndescription: kontexta workflow rules for ${p.name}\nalwaysApply: true\n---\n\n`,
   },
+  windsurf:      { path: AGENTS_MD, header: claudeStyleHeader },
+  opencode:      { path: AGENTS_MD, header: claudeStyleHeader },
   continue:      {
     path: ".continue/rules/kontexta.md",
     header: (p) => `# kontexta rules — ${p.name}\n\n`,
@@ -107,7 +124,7 @@ export const SCAFFOLDS: Record<AgentId, ScaffoldDef> = {
   },
   cline:         { path: ".clinerules", header: claudeStyleHeader },
   copilot:       { path: ".github/copilot-instructions.md", header: claudeStyleHeader },
-  generic:       { path: "CLAUDE.md", header: claudeStyleHeader },
+  generic:       { path: AGENTS_MD, header: claudeStyleHeader },
 };
 
 /** Shared candidate-path builder for rules-block.md and rules-reference.md. */
@@ -209,7 +226,7 @@ export const KONTEXTA_MD = "KONTEXTA.md";
 // injectOrUpdate writes HTML-comment markers (<!-- BEGIN... -->) which would
 // syntax-corrupt YAML. Aider's rules go in .aider/kontexta.md (see SCAFFOLDS),
 // referenced from the YAML via a `read:` directive.
-const ROOT_FILES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md", "ANTIGRAVITY.md", ".clinerules", ".github/copilot-instructions.md"] as const;
+const ROOT_FILES = [AGENTS_MD, "CLAUDE.md", "GEMINI.md", "ANTIGRAVITY.md", ".clinerules", ".github/copilot-instructions.md"] as const;
 const SUBDIR_GLOBS = [
   { dir: ".cursor/rules", ext: ".mdc" },
   { dir: ".continue/rules", ext: ".md" },
@@ -403,6 +420,83 @@ function resolveInside(base: string, rel: string): string | null {
   }
 }
 
+function updateExistingRuleFile(
+  projectPath: string,
+  rel: string,
+  written: SyncResultEntry[],
+  skipped: SyncSkippedEntry[]
+): void {
+  if (isAbsolute(rel)) {
+    skipped.push({ path: rel, reason: "escape" });
+    return;
+  }
+  const absPath = resolveInside(projectPath, rel);
+  if (!absPath) {
+    skipped.push({ path: rel, reason: "escape" });
+    return;
+  }
+
+  let stat;
+  try {
+    stat = lstatSync(absPath);
+  } catch (e) {
+    skipped.push({ path: rel, reason: classifyAccessError(e) });
+    return;
+  }
+  if (stat.isSymbolicLink()) {
+    skipped.push({ path: rel, reason: "symlink" });
+    return;
+  }
+  if (!stat.isFile()) {
+    skipped.push({ path: rel, reason: "unreadable" });
+    return;
+  }
+
+  let content: string;
+  try {
+    content = readFileSync(absPath, "utf8");
+  } catch (e) {
+    skipped.push({ path: rel, reason: classifyAccessError(e) });
+    return;
+  }
+
+  let result;
+  try {
+    result = injectOrUpdate(content, getRulesBlockBody(), RULE_BLOCK_VERSION);
+  } catch (e) {
+    if (e instanceof InjectError) {
+      skipped.push({ path: rel, reason: e.code === "malformed" ? "malformed marker" : "duplicate marker" });
+      return;
+    }
+    throw e;
+  }
+
+  if (result.action === "skipped") {
+    written.push({ path: rel, action: "skipped", version: RULE_BLOCK_VERSION });
+    return;
+  }
+
+  try {
+    atomicWrite(absPath, result.content);
+  } catch (e) {
+    skipped.push({ path: rel, reason: classifyAccessError(e) });
+    return;
+  }
+  written.push({ path: rel, action: "updated", version: RULE_BLOCK_VERSION });
+}
+
+function buildHookFields() {
+  return {
+    optional_hook_snippet: SESSION_START_HOOK_SNIPPET,
+    optional_hook_install_path: "~/.claude/settings.json (Claude Code only)",
+    optional_hook_snippets: {
+      SessionStart: SESSION_START_HOOK_SNIPPET,
+      Stop: STOP_HOOK_SNIPPET,
+      PostToolUse: POST_TOOL_USE_HOOK_SNIPPET,
+    },
+  };
+}
+
 export function syncAgentRules(opts: SyncOpts): SyncResult {
   const { projectPath, project, files, targetAgent } = opts;
   const written: SyncResultEntry[] = [];
@@ -439,11 +533,32 @@ export function syncAgentRules(opts: SyncOpts): SyncResult {
       throw new Error("syncAgentRules: targetAgent required when files is empty");
     }
     const scaffold = SCAFFOLDS[targetAgent];
+    if (!scaffold) {
+      throw new Error(`syncAgentRules: unknown targetAgent "${targetAgent}"`);
+    }
     const relPath = scaffold.path;
     const absPath = resolveInside(projectPath, relPath);
     if (!absPath) {
       skipped.push({ path: relPath, reason: "escape" });
       return { written, skipped, ...(reference ? { reference } : {}) };
+    }
+    // If the target file already exists (including symlinks), update/inject
+    // in place rather than clobbering user instructions.
+    let existsOnDisk = false;
+    try {
+      lstatSync(absPath);
+      existsOnDisk = true;
+    } catch (e: any) {
+      if (e?.code !== "ENOENT") existsOnDisk = true;
+    }
+    if (existsOnDisk) {
+      updateExistingRuleFile(projectPath, relPath, written, skipped);
+      return {
+        written,
+        skipped,
+        ...(reference ? { reference } : {}),
+        ...(written.length > 0 ? buildHookFields() : {}),
+      };
     }
     const initial = scaffold.header(project) + getRulesBlockBody();
     atomicWrite(absPath, initial);
@@ -452,87 +567,19 @@ export function syncAgentRules(opts: SyncOpts): SyncResult {
       written,
       skipped,
       ...(reference ? { reference } : {}),
-      optional_hook_snippet: SESSION_START_HOOK_SNIPPET,
-      optional_hook_install_path: "~/.claude/settings.json (Claude Code only)",
-      optional_hook_snippets: {
-        SessionStart: SESSION_START_HOOK_SNIPPET,
-        Stop: STOP_HOOK_SNIPPET,
-        PostToolUse: POST_TOOL_USE_HOOK_SNIPPET,
-      },
+      ...buildHookFields(),
     };
   }
 
   for (const rel of files) {
-    if (isAbsolute(rel)) {
-      skipped.push({ path: rel, reason: "escape" });
-      continue;
-    }
-    const absPath = resolveInside(projectPath, rel);
-    if (!absPath) {
-      skipped.push({ path: rel, reason: "escape" });
-      continue;
-    }
-
-    let stat;
-    try {
-      stat = lstatSync(absPath);
-    } catch (e) {
-      skipped.push({ path: rel, reason: classifyAccessError(e) });
-      continue;
-    }
-    if (stat.isSymbolicLink()) {
-      skipped.push({ path: rel, reason: "symlink" });
-      continue;
-    }
-    if (!stat.isFile()) {
-      skipped.push({ path: rel, reason: "unreadable" });
-      continue;
-    }
-
-    let content: string;
-    try {
-      content = readFileSync(absPath, "utf8");
-    } catch (e) {
-      skipped.push({ path: rel, reason: classifyAccessError(e) });
-      continue;
-    }
-
-    let result;
-    try {
-      result = injectOrUpdate(content, getRulesBlockBody(), RULE_BLOCK_VERSION);
-    } catch (e) {
-      if (e instanceof InjectError) {
-        skipped.push({ path: rel, reason: e.code === "malformed" ? "malformed marker" : "duplicate marker" });
-        continue;
-      }
-      throw e;
-    }
-
-    if (result.action === "skipped") {
-      written.push({ path: rel, action: "skipped", version: RULE_BLOCK_VERSION });
-      continue;
-    }
-
-    try {
-      atomicWrite(absPath, result.content);
-    } catch (e) {
-      skipped.push({ path: rel, reason: classifyAccessError(e) });
-      continue;
-    }
-    written.push({ path: rel, action: "updated", version: RULE_BLOCK_VERSION });
+    updateExistingRuleFile(projectPath, rel, written, skipped);
   }
 
   return {
     written,
     skipped,
     ...(reference ? { reference } : {}),
-    optional_hook_snippet: SESSION_START_HOOK_SNIPPET,
-    optional_hook_install_path: "~/.claude/settings.json (Claude Code only)",
-    optional_hook_snippets: {
-      SessionStart: SESSION_START_HOOK_SNIPPET,
-      Stop: STOP_HOOK_SNIPPET,
-      PostToolUse: POST_TOOL_USE_HOOK_SNIPPET,
-    },
+    ...buildHookFields(),
   };
 }
 

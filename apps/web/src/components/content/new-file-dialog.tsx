@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { Dialog } from "../ui/dialog";
-import { KB_BUCKETS, bucketOf, formatForFolder, isHtmlResources, type KbFormat } from "@/lib/kb-layout";
+import { KB_BUCKETS, bucketOf, formatForFolder, isHtmlResources, isJournalFolder, type KbFormat } from "@/lib/kb-layout";
 
 type NewFileKind = "dictionary" | "note";
 
@@ -14,6 +14,7 @@ interface NewFileDialogProps {
   availableFolders: string[];
   /** Preselected folder (from the tree). Empty string / undefined = pick manually. */
   defaultFolder?: string;
+  showJournal?: boolean;
 }
 
 function inferKindFromFolder(f: string): NewFileKind | null {
@@ -23,7 +24,7 @@ function inferKindFromFolder(f: string): NewFileKind | null {
   return null;
 }
 
-export function NewFileDialog({ open, onClose, onCreate, currentProjectId, availableFolders, defaultFolder }: NewFileDialogProps) {
+export function NewFileDialog({ open, onClose, onCreate, currentProjectId, availableFolders, defaultFolder, showJournal = false }: NewFileDialogProps) {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [folder, setFolder] = useState("");
@@ -73,7 +74,11 @@ export function NewFileDialog({ open, onClose, onCreate, currentProjectId, avail
   const formatLocked = isKb && kbBucket !== null && !isHtmlResources(folder);
   // Bucket-scoped folder suggestions: keep KB users out of legacy folders.
   const suggestedFolders = isKb
-    ? availableFolders.filter((f) => KB_BUCKETS.some((b) => f === b || f.startsWith(`${b}/`) || f.startsWith(`${b}\\`)))
+    ? availableFolders.filter(
+        (f) =>
+          KB_BUCKETS.some((b) => f === b || f.startsWith(`${b}/`) || f.startsWith(`${b}\\`)) &&
+          (showJournal || !isJournalFolder(f))
+      )
     : availableFolders;
 
   const handleSubmit = async (e: React.FormEvent) => {
