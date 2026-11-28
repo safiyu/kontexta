@@ -12,6 +12,7 @@ import {
   removeTags,
   setFavorite,
   search,
+  FtsQueryError,
   registerProject,
   unregisterProject,
   discoverFiles,
@@ -196,6 +197,19 @@ describe("Metadata Module", () => {
 
     expect(results).toHaveLength(1);
     expect(results[0].title).toBe("Important Document");
+  });
+
+  it("search: throws FtsQueryError on FTS column or unterminated string errors", async () => {
+    await createFile({
+      title: "Sample",
+      content: "Sample content",
+      destination: "knowledge",
+      folder: "knowledge",
+      dataDir,
+    });
+
+    expect(() => search({ query: "kind:foo" })).toThrow(FtsQueryError);
+    expect(() => search({ query: '"unclosed' })).toThrow(FtsQueryError);
   });
 
   it("registerProject: creates project with correct slug", async () => {

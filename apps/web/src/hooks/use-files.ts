@@ -9,6 +9,7 @@ interface File {
   title: string;
   content: string;
   storage_type: "db" | "git";
+  content_class?: "dictionary" | "note" | "journal" | "project" | null;
   tags: string[] | null;
   favorite: boolean;
   folder: string | null;

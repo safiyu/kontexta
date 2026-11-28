@@ -1,14 +1,15 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { BookOpen, FileText, Folder } from "lucide-react";
 import { toast } from "sonner";
 import { TopBar } from "@/components/layout/top-bar";
 import { ThreePane } from "@/components/layout/three-pane";
 import { FolderTree } from "@/components/folder-tree/folder-tree";
 import { FileList } from "@/components/file-list/file-list";
 import { ContentPane } from "@/components/content/content-pane";
-import { SearchDialog } from "@/components/search/search-dialog";
+import { SearchDialog, type PaletteCommand, type SearchResult } from "@/components/search/search-dialog";
 import { AboutDialog } from "@/components/about/about-dialog";
 import { NewFileDialog } from "@/components/content/new-file-dialog";
 import { NewFolderDialog } from "@/components/folder-tree/new-folder-dialog";
@@ -23,14 +24,18 @@ import { useProjects } from "@/hooks/use-projects";
 import { useFiles } from "@/hooks/use-files";
 import { useFolders } from "@/hooks/use-folders";
 import { useWebSocket } from "@/hooks/use-websocket";
-import { isRootKnowledgeFolder } from "@/lib/kb-layout";
+import { isRootKnowledgeFolder, isJournalFile, isJournalFolder } from "@/lib/kb-layout";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { Breadcrumb, type BreadcrumbSegment } from "@/components/layout/breadcrumb";
 import { IconRail } from "@/components/layout/icon-rail";
 
 type SortBy = "name" | "updated_at" | "created_at";
 
+const SHOW_JOURNAL_STORAGE_KEY = "kontexta:show-journal:v1";
+const RECENT_FILES_STORAGE_KEY = "kontexta:recent-files:v1";
+
 export default function HomePage() {
+  const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
@@ -54,15 +59,37 @@ export default function HomePage() {
   const [tags, setTags] = useState<Array<{ id: number; name: string; count: number }>>([]);
   const [sortBy, setSortBy] = useState<SortBy>("updated_at");
   const [folderRefreshKey, setFolderRefreshKey] = useState(0);
+  const [showJournal, setShowJournal] = useState(false);
+  const [recentFileIds, setRecentFileIds] = useState<number[]>([]);
+  const [mobileTab, setMobileTab] = useState<"browse" | "files" | "read">("files");
+  const pendingDeepLinkRef = useRef<number | null>(null);
 
-  // On first-time setup (?setup=1), auto-open the first-run wizard (agents → hooks → profile → onboard)
-  // and immediately clean up the URL so refreshes don't re-trigger it.
+  // On first-time setup (?setup=1) or graph deep-link (?file=ID), apply and clean URL.
   const searchParams = useSearchParams();
   useEffect(() => {
-    if (searchParams.get("setup") === "1") {
+    const setupParam = searchParams.get("setup");
+    const fileParam = searchParams.get("file");
+    let changed = false;
+    const url = new URL(window.location.href);
+
+    if (setupParam === "1") {
       setWizardOpen(true);
-      const url = new URL(window.location.href);
       url.searchParams.delete("setup");
+      changed = true;
+    }
+
+    if (fileParam && /^\d+$/.test(fileParam)) {
+      const fid = Number(fileParam);
+      if (fid > 0) {
+        pendingDeepLinkRef.current = fid;
+        setSelectedFileId(fid);
+        setMobileTab("read");
+      }
+      url.searchParams.delete("file");
+      changed = true;
+    }
+
+    if (changed) {
       window.history.replaceState({}, "", url.toString());
     }
   // Only run once on mount.
@@ -75,7 +102,41 @@ export default function HomePage() {
     const storedProjectId = sessionStorage.getItem("selectedProjectId");
     if (storedSection) setSelectedSection(storedSection);
     if (storedProjectId) setSelectedProjectId(Number(storedProjectId));
+    try {
+      if (localStorage.getItem(SHOW_JOURNAL_STORAGE_KEY) === "true") {
+        setShowJournal(true);
+      }
+      const rawRecent = localStorage.getItem(RECENT_FILES_STORAGE_KEY);
+      if (rawRecent) {
+        const parsed = JSON.parse(rawRecent);
+        if (Array.isArray(parsed)) {
+          setRecentFileIds(parsed.filter((x) => typeof x === "number" && x > 0).slice(0, 6));
+        }
+      }
+    } catch {}
   }, []);
+
+  useEffect(() => {
+    if (!selectedFileId) return;
+    setRecentFileIds((prev) => {
+      const next = [selectedFileId, ...prev.filter((id) => id !== selectedFileId)].slice(0, 6);
+      try {
+        localStorage.setItem(RECENT_FILES_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, [selectedFileId]);
+
+  const handleToggleShowJournal = useCallback(() => {
+    const next = !showJournal;
+    setShowJournal(next);
+    try {
+      localStorage.setItem(SHOW_JOURNAL_STORAGE_KEY, String(next));
+    } catch {}
+    if (!next && selectedSection === "knowledge" && isJournalFolder(selectedFolder)) {
+      setSelectedFolder(null);
+    }
+  }, [showJournal, selectedSection, selectedFolder]);
 
   const { projects, loading: projectsLoading, refresh: refreshProjects } = useProjects();
 
@@ -103,6 +164,13 @@ export default function HomePage() {
     }
   };
 
+  const { folders: knowledgeFolders, basePath: knowledgeBasePath } = useFolders(null, folderRefreshKey);
+  // Fetch project-specific folders when a project is selected
+  const { folders: projectFolders, basePath: projectBasePath } = useFolders(
+    selectedSection === "projects" ? selectedProjectId : null,
+    folderRefreshKey
+  );
+
   // Single global fetch: `allFiles` is the source of truth for both the
   // project view and the KB view. `files` is the project-scoped slice
   // derived in JS to avoid a duplicate /api/files round-trip on every
@@ -113,12 +181,60 @@ export default function HomePage() {
   const files = useMemo(() => {
     // Hide profile.md from the middle file-list pane: it stays accessible from the folder tree (knowledgeFiles) as a dedicated UserCircle entry.
     let base = allFiles.filter((f) => !(f.project_id === null && /(^|[\\/])knowledge[\\/]profile\.md$/i.test(f.path)));
+    if (!showJournal) base = base.filter((f) => !isJournalFile(f, knowledgeBasePath));
     if (selectedSection === "favorites") base = base.filter((f) => f.favorite);
     else if (selectedSection === "projects" && selectedProjectId !== null) base = base.filter((f) => f.project_id === selectedProjectId);
     if (selectedTag) base = base.filter((f) => (f.tags ?? []).includes(selectedTag));
     return base;
-  }, [allFiles, selectedSection, selectedProjectId, selectedTag]);
-  const knowledgeFiles = useMemo(() => allFiles.filter((f) => !f.project_id), [allFiles]);
+  }, [allFiles, selectedSection, selectedProjectId, selectedTag, showJournal, knowledgeBasePath]);
+  const knowledgeFiles = useMemo(
+    () => allFiles.filter((f) => !f.project_id && (showJournal || !isJournalFile(f, knowledgeBasePath))),
+    [allFiles, showJournal, knowledgeBasePath]
+  );
+
+  const syncFileContext = useCallback(
+    (file: { id: number; path: string; project_id?: number | null; content_class?: string | null }) => {
+      if (file.project_id) {
+        const proj = projects.find((p) => p.id === file.project_id);
+        setSelectedSection("projects");
+        setSelectedProjectId(file.project_id);
+        sessionStorage.setItem("selectedSection", "projects");
+        sessionStorage.setItem("selectedProjectId", String(file.project_id));
+        if (proj?.path && file.path.startsWith(proj.path)) {
+          const rel = file.path.slice(proj.path.length).replace(/^[\/\\]+/, "");
+          const parts = rel.split(/[\/\\]/);
+          const folder = parts.slice(0, -1).join("/");
+          setSelectedFolder(folder || null);
+        } else {
+          setSelectedFolder(null);
+        }
+      } else {
+        setSelectedSection("knowledge");
+        setSelectedProjectId(null);
+        sessionStorage.setItem("selectedSection", "knowledge");
+        sessionStorage.removeItem("selectedProjectId");
+        if (!showJournal && isJournalFile(file, knowledgeBasePath)) {
+          setSelectedFolder(null);
+        } else if (knowledgeBasePath && file.path.startsWith(knowledgeBasePath)) {
+          const rel = file.path.slice(knowledgeBasePath.length).replace(/^[\/\\]+/, "");
+          const parts = rel.split(/[\/\\]/);
+          const folder = parts.slice(0, -1).join("/");
+          setSelectedFolder(folder || null);
+        } else {
+          setSelectedFolder(null);
+        }
+      }
+    },
+    [projects, knowledgeBasePath, showJournal]
+  );
+
+  useEffect(() => {
+    if (pendingDeepLinkRef.current == null) return;
+    const file = allFiles.find((f) => f.id === pendingDeepLinkRef.current);
+    if (!file) return;
+    syncFileContext(file);
+    pendingDeepLinkRef.current = null;
+  }, [allFiles, syncFileContext]);
 
   // Refresh tags whenever the file set changes: counts depend on membership.
   useEffect(() => {
@@ -143,16 +259,11 @@ export default function HomePage() {
       setSelectedProjectId(null);
       setSelectedFolder(null);
       setSelectedFileId(null);
+      setMobileTab("files");
       sessionStorage.setItem("selectedSection", "tags");
       sessionStorage.removeItem("selectedProjectId");
     }
   };
-  const { folders: knowledgeFolders, basePath: knowledgeBasePath } = useFolders(null, folderRefreshKey);
-  // Fetch project-specific folders when a project is selected
-  const { folders: projectFolders, basePath: projectBasePath } = useFolders(
-    selectedSection === "projects" ? selectedProjectId : null,
-    folderRefreshKey
-  );
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId);
 
@@ -188,6 +299,7 @@ export default function HomePage() {
     setSelectedFileId(null);
     setSelectedFolder(null);
     setSelectedTag(null);
+    setMobileTab("files");
     sessionStorage.setItem("selectedSection", "projects");
     sessionStorage.setItem("selectedProjectId", String(projectId));
   };
@@ -199,6 +311,7 @@ export default function HomePage() {
     setSelectedFileId(null);
     setSelectedFolder(null);
     setSelectedTag(null);
+    setMobileTab("files");
     sessionStorage.setItem("selectedSection", "knowledge");
     sessionStorage.removeItem("selectedProjectId");
   };
@@ -210,6 +323,7 @@ export default function HomePage() {
     setSelectedFileId(null);
     setSelectedFolder(null);
     setSelectedTag(null);
+    setMobileTab("files");
     sessionStorage.setItem("selectedSection", "favorites");
     sessionStorage.removeItem("selectedProjectId");
   };
@@ -223,60 +337,27 @@ export default function HomePage() {
     setSelectedFileId(null);
     setSelectedFolder(folderPath);
     setSelectedTag(null);
+    setMobileTab("files");
     sessionStorage.setItem("selectedSection", "knowledge");
     sessionStorage.removeItem("selectedProjectId");
   };
 
   const handleSelectFile = (fileId: number, fromTree?: boolean) => {
     if (fileId !== selectedFileId && !guardDiscard(() => handleSelectFile(fileId, fromTree))) return;
-    
     const file = allFiles.find((f) => f.id === fileId);
-    if (file) {
-      // Always sync the section and folder to the file being selected
-      if (file.project_id) {
-        const proj = projects.find((p) => p.id === file.project_id);
-        setSelectedSection("projects");
-        setSelectedProjectId(file.project_id);
-        sessionStorage.setItem("selectedSection", "projects");
-        sessionStorage.setItem("selectedProjectId", String(file.project_id));
-        
-        // Derive folder from file path relative to project path
-        if (proj?.path && file.path.startsWith(proj.path)) {
-          const rel = file.path.slice(proj.path.length).replace(/^[\/\\]+/, "");
-          const parts = rel.split(/[\/\\]/);
-          const folder = parts.slice(0, -1).join("/");
-          setSelectedFolder(folder || null);
-        } else {
-          setSelectedFolder(null);
-        }
-      } else {
-        setSelectedSection("knowledge");
-        setSelectedProjectId(null);
-        sessionStorage.setItem("selectedSection", "knowledge");
-        sessionStorage.removeItem("selectedProjectId");
-        
-        // Derive KB folder from path relative to <DATA_DIR>/knowledge
-        if (knowledgeBasePath && file.path.startsWith(knowledgeBasePath)) {
-          const rel = file.path.slice(knowledgeBasePath.length).replace(/^[\/\\]+/, "");
-          const parts = rel.split(/[\/\\]/);
-          const folder = parts.slice(0, -1).join("/");
-          setSelectedFolder(folder || null);
-        } else {
-          setSelectedFolder(null);
-        }
-      }
-    }
-
+    if (file) syncFileContext(file);
     setSelectedFileId(fileId);
+    setMobileTab("read");
   };
 
   const handleSelectFolder = (folderPath: string | null) => {
     if (!guardDiscard(() => handleSelectFolder(folderPath))) return;
     setSelectedFolder(folderPath);
     setSelectedFileId(null);
+    setMobileTab("files");
   };
 
-  const handleRefresh = async () => {
+  const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
     try {
       const response = await fetch("/api/refresh", {
@@ -298,44 +379,13 @@ export default function HomePage() {
     } finally {
       setIsRefreshing(false);
     }
-  };
+  }, [selectedProjectId, refreshFiles, refreshAllFiles]);
 
-  const handleSearchSelect = (result: { id: number; path: string; project_id: number | null }) => {
+  const handleSearchSelect = (result: { id: number; path: string; project_id: number | null; content_class?: string | null }) => {
     if (result.id !== selectedFileId && !guardDiscard(() => handleSearchSelect(result))) return;
-    // Switch the surrounding navigation context to the file's owning
-    // section/project so the breadcrumb, file list, and folder tree all
-    // line up with the content the user is about to view.
-    if (result.project_id) {
-      const proj = projects.find((p) => p.id === result.project_id);
-      setSelectedSection("projects");
-      setSelectedProjectId(result.project_id);
-      sessionStorage.setItem("selectedSection", "projects");
-      sessionStorage.setItem("selectedProjectId", String(result.project_id));
-      // Derive folder from file path relative to project path.
-      if (proj?.path && result.path.startsWith(proj.path)) {
-        const rel = result.path.slice(proj.path.length).replace(/^[\/\\]+/, "");
-        const parts = rel.split(/[\/\\]/);
-        const folder = parts.slice(0, -1).join("/");
-        setSelectedFolder(folder || null);
-      } else {
-        setSelectedFolder(null);
-      }
-    } else {
-      setSelectedSection("knowledge");
-      setSelectedProjectId(null);
-      sessionStorage.setItem("selectedSection", "knowledge");
-      sessionStorage.removeItem("selectedProjectId");
-      // Derive KB folder from path relative to <DATA_DIR>/knowledge.
-      if (knowledgeBasePath && result.path.startsWith(knowledgeBasePath)) {
-        const rel = result.path.slice(knowledgeBasePath.length).replace(/^[\/\\]+/, "");
-        const parts = rel.split(/[\/\\]/);
-        const folder = parts.slice(0, -1).join("/");
-        setSelectedFolder(folder || null);
-      } else {
-        setSelectedFolder(null);
-      }
-    }
+    syncFileContext(result);
     setSelectedFileId(result.id);
+    setMobileTab("read");
     setSearchOpen(false);
   };
 
@@ -534,20 +584,108 @@ export default function HomePage() {
     onClick: handleSelectKnowledge,
   };
 
+  const recentFiles = useMemo<SearchResult[]>(() => {
+    const byId = new Map(allFiles.map((f) => [f.id, f]));
+    const out: SearchResult[] = [];
+    for (const id of recentFileIds) {
+      const f = byId.get(id);
+      if (!f) continue;
+      if (!showJournal && isJournalFile(f, knowledgeBasePath)) continue;
+      out.push({
+        id: f.id,
+        title: f.title,
+        storage_type: f.storage_type ?? "local",
+        path: f.path,
+        project_id: f.project_id ?? null,
+        content_class: f.content_class ?? null,
+      });
+    }
+    return out;
+  }, [allFiles, recentFileIds, showJournal, knowledgeBasePath]);
+
+  const paletteCommands = useMemo<PaletteCommand[]>(
+    () => [
+      { id: "new-file", label: "New File", hint: "Create a KB or project note", onRun: () => setNewFileOpen(true) },
+      { id: "graph", label: "Open Knowledge Graph", hint: "/graph", onRun: () => router.push("/graph") },
+      { id: "toggle-journal", label: showJournal ? "Hide Journal Files" : "Show Journal Files", hint: "Toggle agent journal visibility", onRun: handleToggleShowJournal },
+      { id: "refresh", label: "Scan / Refresh Files", hint: "Re-scan disk for changes", onRun: () => { void handleRefresh(); } },
+      { id: "calendar", label: "Open Calendar", hint: "/calendar", onRun: () => router.push("/calendar") },
+      { id: "conflicts", label: "View Sync Conflicts", hint: "/conflicts", onRun: () => router.push("/conflicts") },
+      { id: "brain", label: "Brain & Relay Sync", hint: "/brain", onRun: () => router.push("/brain") },
+      { id: "configure", label: "Configure Kontexta", hint: "Tools, Agents, Journal settings", onRun: () => setDocsOpen(true) },
+      { id: "publish", label: "Publish Documentation", hint: "Build static HTML docs", onRun: () => { setPublishMode("publish"); setPublishOpen(true); } },
+    ],
+    [showJournal, router, handleToggleShowJournal, handleRefresh]
+  );
+
   if (!hydrated) {
     return <div className="h-screen bg-[var(--bg-primary)]" />;
   }
 
-  if (isPhone) {
-    return (
-      <div className="h-screen flex flex-col items-center justify-center px-6 text-center bg-[var(--bg-primary)] text-[var(--text-primary)]">
-        <div className="text-2xl font-extrabold tracking-[4px] text-[var(--accent)] mb-3">KONTEXTA</div>
-        <p className="text-sm text-[var(--text-secondary)] max-w-xs">
-          Kontexta is best used on a tablet or larger screen. Open this URL on a wider device to continue.
-        </p>
-      </div>
-    );
-  }
+  const folderTreeEl = (
+    <FolderTree
+      projects={projects}
+      projectFiles={files}
+      knowledgeFiles={knowledgeFiles}
+      selectedProjectId={selectedProjectId}
+      selectedSection={selectedSection}
+      selectedFolder={selectedFolder}
+      projectFolders={projectFolders || []}
+      knowledgeFolders={knowledgeFolders || []}
+      projectBasePath={projectBasePath}
+      knowledgeBasePath={knowledgeBasePath}
+      onSelectProject={handleSelectProject}
+      onSelectKnowledge={handleSelectKnowledge}
+      onSelectFavorites={handleSelectFavorites}
+      onSelectKnowledgeFolder={handleSelectKnowledgeFolder}
+      onSelectFolder={handleSelectFolder}
+      onSelectFile={(id) => handleSelectFile(id, true)}
+      selectedTag={selectedTag}
+      tags={tags}
+      onSelectTag={handleSelectTag}
+      onCreateBucketFolder={(bucket) => {
+        setTargetProjectId(0);
+        setFolderBucketPrefix(bucket);
+        setNewFolderOpen(true);
+      }}
+      showJournal={showJournal}
+      onToggleShowJournal={handleToggleShowJournal}
+    />
+  );
+
+  const fileListEl = (
+    <FileList
+      files={files}
+      selectedFileId={selectedFileId}
+      onSelectFile={handleSelectFile}
+      sortBy={sortBy}
+      onSortChange={setSortBy}
+      selectedFolder={selectedFolder}
+      selectedProject={selectedProject ?? null}
+      selectedSection={selectedSection}
+      basePath={selectedSection === "projects" ? projectBasePath : knowledgeBasePath}
+      loading={filesLoading || projectsLoading}
+      onUnregisterProject={() => setUnregisterConfirmOpen(true)}
+      onDeleteFolder={handleDeleteFolder}
+      projects={projects}
+      onUploaded={refreshAllFiles}
+      onRefresh={handleRefresh}
+      onOnboarded={() => { refreshProjects(); refreshFiles(); }}
+      refreshing={isRefreshing}
+      onNewFile={() => setNewFileOpen(true)}
+      showJournal={showJournal}
+    />
+  );
+
+  const contentPaneEl = (
+    <ContentPane
+      fileId={selectedFileId}
+      onDelete={handleDeleteFile}
+      onChanged={refreshAllFiles}
+      onDirtyChange={setDirty}
+      onNavigateToFile={(id) => handleSelectFile(id)}
+    />
+  );
 
   return (
     <div className="h-screen flex flex-col">
@@ -563,63 +701,61 @@ export default function HomePage() {
       <HooksBanner onOpen={() => { setDocsTab("agents"); setDocsOpen(true); }} />
 
       <ThreePane
+        isPhone={isPhone}
+        mobileTab={mobileTab}
         leftRail={<IconRail items={railItems} footer={railFooter} />}
-        left={
-          <FolderTree
-            projects={projects}
-            projectFiles={files}
-            knowledgeFiles={knowledgeFiles}
-            selectedProjectId={selectedProjectId}
-            selectedSection={selectedSection}
-            selectedFolder={selectedFolder}
-            projectFolders={projectFolders || []}
-            knowledgeFolders={knowledgeFolders || []}
-            projectBasePath={projectBasePath}
-            knowledgeBasePath={knowledgeBasePath}
-            onSelectProject={handleSelectProject}
-            onSelectKnowledge={handleSelectKnowledge}
-            onSelectFavorites={handleSelectFavorites}
-            onSelectKnowledgeFolder={handleSelectKnowledgeFolder}
-            onSelectFolder={handleSelectFolder}
-            onSelectFile={(id) => handleSelectFile(id, true)}
-            selectedTag={selectedTag}
-            tags={tags}
-            onSelectTag={handleSelectTag}
-            onCreateBucketFolder={(bucket) => {
-              setTargetProjectId(0);
-              setFolderBucketPrefix(bucket);
-              setNewFolderOpen(true);
-            }}
-          />
-        }
-        middle={
-          <FileList
-            files={files}
-            selectedFileId={selectedFileId}
-            onSelectFile={handleSelectFile}
-            sortBy={sortBy}
-            onSortChange={setSortBy}
-            selectedFolder={selectedFolder}
-            selectedProject={selectedProject ?? null}
-            selectedSection={selectedSection}
-            basePath={selectedSection === "projects" ? projectBasePath : knowledgeBasePath}
-            loading={filesLoading || projectsLoading}
-            onUnregisterProject={() => setUnregisterConfirmOpen(true)}
-            onDeleteFolder={handleDeleteFolder}
-            projects={projects}
-            onUploaded={refreshAllFiles}
-            onRefresh={handleRefresh}
-            onOnboarded={() => { refreshProjects(); refreshFiles(); }}
-            refreshing={isRefreshing}
-            onNewFile={() => setNewFileOpen(true)}
-          />
-        }
-        right={<ContentPane fileId={selectedFileId} onDelete={handleDeleteFile} onChanged={refreshAllFiles} onDirtyChange={setDirty} onNavigateToFile={(id) => handleSelectFile(id)} />}
+        left={folderTreeEl}
+        middle={fileListEl}
+        right={contentPaneEl}
       />
+
+      {isPhone && (
+        <nav
+          aria-label="Mobile navigation"
+          className="h-14 shrink-0 border-t border-[var(--border)] bg-[var(--bg-secondary)] grid grid-cols-3 text-xs"
+        >
+          <button
+            type="button"
+            onClick={() => setMobileTab("browse")}
+            aria-current={mobileTab === "browse" ? "page" : undefined}
+            className={`flex flex-col items-center justify-center gap-1 transition-colors ${
+              mobileTab === "browse" ? "text-[var(--accent)] font-semibold" : "text-[var(--text-secondary)]"
+            }`}
+          >
+            <Folder className="w-4 h-4" aria-hidden />
+            <span>Browse</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("files")}
+            aria-current={mobileTab === "files" ? "page" : undefined}
+            className={`flex flex-col items-center justify-center gap-1 transition-colors ${
+              mobileTab === "files" ? "text-[var(--accent)] font-semibold" : "text-[var(--text-secondary)]"
+            }`}
+          >
+            <FileText className="w-4 h-4" aria-hidden />
+            <span>Files</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab("read")}
+            aria-current={mobileTab === "read" ? "page" : undefined}
+            className={`flex flex-col items-center justify-center gap-1 transition-colors ${
+              mobileTab === "read" ? "text-[var(--accent)] font-semibold" : "text-[var(--text-secondary)]"
+            }`}
+          >
+            <BookOpen className="w-4 h-4" aria-hidden />
+            <span>Read</span>
+          </button>
+        </nav>
+      )}
       <SearchDialog
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         onSelectFile={handleSearchSelect}
+        includeJournal={showJournal}
+        commands={paletteCommands}
+        recentFiles={recentFiles}
       />
 
       <AboutDialog
@@ -648,6 +784,7 @@ export default function HomePage() {
         currentProjectId={selectedProjectId}
         availableFolders={selectedSection === "knowledge" ? knowledgeFolders : projectFolders}
         defaultFolder={selectedSection === "knowledge" ? (selectedFolder ?? undefined) : undefined}
+        showJournal={showJournal}
       />
 
       <NewFolderDialog

@@ -13,19 +13,24 @@ interface OnboardModalProps {
 }
 
 const AGENTS = [
-  { id: "claude-code", label: "Claude Code" },
-  { id: "cursor", label: "Cursor" },
-  { id: "aider", label: "Aider" },
-  { id: "continue", label: "Continue" },
-  { id: "gemini", label: "Gemini / Antigravity" },
-  { id: "copilot", label: "GitHub Copilot" },
-  { id: "codex", label: "Codex" },
-  { id: "generic", label: "Generic JSON" },
+  { id: "generic", label: "Universal — AGENTS.md (Recommended)", path: "AGENTS.md" },
+  { id: "claude-code", label: "Claude Code (CLAUDE.md)", path: "CLAUDE.md" },
+  { id: "codex", label: "Codex CLI (AGENTS.md)", path: "AGENTS.md" },
+  { id: "cursor", label: "Cursor (.cursor/rules/kontexta.mdc)", path: ".cursor/rules/kontexta.mdc" },
+  { id: "windsurf", label: "Windsurf (AGENTS.md)", path: "AGENTS.md" },
+  { id: "opencode", label: "OpenCode (AGENTS.md)", path: "AGENTS.md" },
+  { id: "gemini", label: "Gemini CLI (GEMINI.md)", path: "GEMINI.md" },
+  { id: "antigravity", label: "Antigravity (ANTIGRAVITY.md)", path: "ANTIGRAVITY.md" },
+  { id: "copilot", label: "GitHub Copilot (.github/copilot-instructions.md)", path: ".github/copilot-instructions.md" },
+  { id: "cline", label: "Cline (.clinerules)", path: ".clinerules" },
+  { id: "continue", label: "Continue (.continue/rules/kontexta.md)", path: ".continue/rules/kontexta.md" },
+  { id: "aider", label: "Aider (.aider/kontexta.md)", path: ".aider/kontexta.md" },
 ];
 
 export function OnboardModal({ isOpen, onClose, projectId, projectName, onOnboarded }: OnboardModalProps) {
-  const [targetAgent, setTargetAgent] = useState("aider");
+  const [targetAgent, setTargetAgent] = useState("generic");
   const [loading, setLoading] = useState(false);
+  const selectedAgent = AGENTS.find((a) => a.id === targetAgent) ?? AGENTS[0];
 
   const handleOnboard = async () => {
     setLoading(true);
@@ -54,7 +59,8 @@ export function OnboardModal({ isOpen, onClose, projectId, projectName, onOnboar
     <Dialog open={isOpen} onClose={onClose} title="Onboard agent" widthClass="max-w-[500px]">
       <div className="space-y-4">
         <div className="text-sm text-[var(--text-secondary)] leading-relaxed">
-          Scaffold workflow rules for <strong>{projectName}</strong>. This writes a context file (like <code>.aider/kontexta.md</code>) to the project root.
+          Scaffold workflow rules for <strong>{projectName}</strong>. This writes workflow rules to{" "}
+          <code>{selectedAgent.path}</code> (and <code>KONTEXTA.md</code>) in the project root.
         </div>
 
         <div className="space-y-2">

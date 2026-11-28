@@ -22,6 +22,7 @@ export {
   RULES_BLOCK_BODY,
   RULES_REFERENCE_BODY,
   KONTEXTA_MD,
+  AGENTS_MD,
   SCAFFOLDS,
   detectAgentContextFiles,
   parseMarker,

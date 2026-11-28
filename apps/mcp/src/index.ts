@@ -1587,10 +1587,10 @@ ERROR CONDITIONS: Returns isError=true if path is missing or unresolvable. Scan 
               next_tool: "admin_onboard_agent" as const,
               next_args: {
                 project_id: project.id,
-                target_agent: "<pass your agent: claude-code | codex | gemini | antigravity | cursor | continue | aider | cline | copilot>",
+                target_agent: "<pass your agent: generic | claude-code | codex | gemini | antigravity | cursor | windsurf | opencode | continue | aider | cline | copilot>",
               },
               prompt:
-                "Scaffold an AI agent instructions file now? Tell me which agent you use (claude-code, codex, gemini, antigravity, cursor, continue, aider, cline, or copilot) and I'll create the right file (e.g. CLAUDE.md) with the kontexta workflow rules pre-installed, so your agent picks them up on its next session.",
+                "Scaffold an AI agent instructions file now? Tell me which agent you use (generic for AGENTS.md, claude-code, codex, gemini, antigravity, cursor, windsurf, opencode, continue, aider, cline, or copilot) and I'll create the right file (e.g. AGENTS.md or CLAUDE.md) with the kontexta workflow rules pre-installed, so your agent picks them up on its next session.",
             };
 
       const hooksBlock = currentHooksBlock(pkgVersion);
@@ -1643,7 +1643,7 @@ PARAMETERS:
 - project_id: number, required.
 - confirm: boolean, required. Must be true to proceed.
 - files: string[], optional. Paths relative to project root. For update mode, defaults to recommendation.target_files. Ignored when files is empty AND target_agent is provided (create mode).
-- target_agent: enum claude-code | codex | gemini | cursor | continue | aider | cline | copilot | generic. Required when files is empty AND no context file currently exists. Picks the canonical filename and the starter scaffold.
+- target_agent: enum claude-code | codex | gemini | antigravity | cursor | windsurf | opencode | continue | aider | cline | copilot | generic. Required when files is empty AND no context file currently exists. Picks the canonical filename and the starter scaffold ('generic', 'codex', 'windsurf', and 'opencode' scaffold AGENTS.md).
 
 - hooks: boolean, optional. With target_agent set, also enables that agent and installs its conversation-capture hooks (npx/source installs) or returns the host docker command (Docker). Ask the user before setting it.
 
@@ -1652,7 +1652,7 @@ RETURNS: { written: [{ path, action: created|updated|skipped, version }], skippe
     project_id: z.number().describe("Project ID returned from register_project"),
     confirm: z.boolean().describe("MANDATORY: Set to true only after obtaining explicit user consent to modify context files."),
     files: z.array(z.string()).optional().describe("Project-relative paths to update; defaults to detected context files"),
-    target_agent: z.enum(["claude-code", "codex", "gemini", "antigravity", "cursor", "continue", "aider", "cline", "copilot", "generic"]).optional()
+    target_agent: z.enum(["claude-code", "codex", "gemini", "antigravity", "cursor", "windsurf", "opencode", "continue", "aider", "cline", "copilot", "generic"]).optional()
       .describe("Required when files is empty AND no context file exists. Picks the canonical filename + scaffold."),
     hooks: z.boolean().optional().describe("With target_agent, also enable that agent and install its conversation-capture hooks (npx/source) or return the host docker command. Ask the user first."),
   },

@@ -2,7 +2,7 @@
 
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
-import { Sun, Moon, AlertTriangle } from "lucide-react";
+import { Sun, Moon, AlertTriangle, Menu, Network, Calendar, RotateCw, Settings, Info, Upload, Eye } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -162,8 +162,17 @@ export function TopBar({
         )}
 
         <button
+          onClick={() => router.push("/graph")}
+          className="hidden md:inline-flex btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0"
+          aria-label="Open Knowledge Graph"
+          title="Open Knowledge Graph"
+        >
+          Graph
+        </button>
+
+        <button
           onClick={() => router.push("/calendar")}
-          className="btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0"
+          className="hidden md:inline-flex btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0"
           aria-label="Open Calendar"
           title="Open Calendar"
         >
@@ -173,7 +182,7 @@ export function TopBar({
         <button
           onClick={handleReindex}
           disabled={reindexing}
-          className={`btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0 ${reindexing ? "opacity-50" : ""}`}
+          className={`hidden md:inline-flex btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0 ${reindexing ? "opacity-50" : ""}`}
           aria-label="Reindex - scan disk to add new files and remove orphan rows"
           title="Reindex Knowledge Base + all projects: add new files and drop orphan rows"
         >
@@ -182,7 +191,7 @@ export function TopBar({
 
         <button
           onClick={onConfigure}
-          className="btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0"
+          className="hidden md:inline-flex btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0"
           aria-label="Configure Kontexta"
         >
           Configure
@@ -190,45 +199,71 @@ export function TopBar({
 
         <button
           onClick={onAbout}
-          className="btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0"
+          className="hidden md:inline-flex btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0"
           aria-label="About Kontexta"
         >
           About
         </button>
 
-        <DropdownMenu
-          trigger={
-            <button
-              className="btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0"
-              aria-label="Publish menu"
-              title="Publish documentation"
-            >
-              Publish&nbsp;▾
-            </button>
-          }
-          items={[
-            {
-              label: "New Publish",
-              onSelect: onPublish,
-              icon: (
-                <svg className="w-4 h-4 text-[var(--accent)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M4 4h16v16H4z" />
-                  <path d="M12 8v8M8 12h8" />
-                </svg>
-              ),
-            },
-            {
-              label: "View Published",
-              onSelect: onViewPublished,
-              icon: (
-                <svg className="w-4 h-4 text-[var(--accent)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-              ),
-            },
-          ]}
-        />
+        <div className="hidden md:block">
+          <DropdownMenu
+            trigger={
+              <button
+                className="btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0"
+                aria-label="Publish menu"
+                title="Publish documentation"
+              >
+                Publish&nbsp;▾
+              </button>
+            }
+            items={[
+              {
+                label: "New Publish",
+                onSelect: onPublish,
+                icon: (
+                  <svg className="w-4 h-4 text-[var(--accent)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M4 4h16v16H4z" />
+                    <path d="M12 8v8M8 12h8" />
+                  </svg>
+                ),
+              },
+              {
+                label: "View Published",
+                onSelect: onViewPublished,
+                icon: (
+                  <svg className="w-4 h-4 text-[var(--accent)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                ),
+              },
+            ]}
+          />
+        </div>
+
+        <div className="md:hidden">
+          <DropdownMenu
+            trigger={
+              <button
+                type="button"
+                className="p-2 rounded-md text-[var(--accent)] hover:bg-[var(--bg-tertiary)] transition-colors shrink-0"
+                aria-label="Open navigation menu"
+                title="Menu"
+              >
+                <Menu className="w-4 h-4" aria-hidden />
+              </button>
+            }
+            items={[
+              { label: "Graph", onSelect: () => router.push("/graph"), icon: <Network className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
+              { label: "Calendar", onSelect: () => router.push("/calendar"), icon: <Calendar className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
+              { label: reindexing ? "Reindexing…" : "Reindex", onSelect: handleReindex, icon: <RotateCw className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
+              { label: "Configure", onSelect: onConfigure, icon: <Settings className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
+              { label: "About", onSelect: onAbout, icon: <Info className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
+              { label: "New Publish", onSelect: onPublish, icon: <Upload className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
+              { label: "View Published", onSelect: onViewPublished, icon: <Eye className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
+            ]}
+          />
+        </div>
 
         <button
           onClick={async () => {
@@ -256,7 +291,7 @@ export function TopBar({
           </svg>
         </button>
 
-        <span className="bp-title-block bp-annotation whitespace-nowrap shrink-0">REV {KONTEXTA_REV}</span>
+        <span className="hidden md:inline bp-title-block bp-annotation whitespace-nowrap shrink-0">REV {KONTEXTA_REV}</span>
 
         {mounted && (
           <button

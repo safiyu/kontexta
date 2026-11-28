@@ -13,6 +13,7 @@ interface UploadFilesDialogProps {
   defaultProjectId: number | null;
   defaultFolder: string;
   onUploaded: () => void;
+  showJournal?: boolean;
 }
 
 interface UploadResponse {
@@ -20,7 +21,7 @@ interface UploadResponse {
   rejected: { name: string; reason: string }[];
 }
 
-export function UploadFilesDialog({ open, onClose, projects, defaultProjectId, defaultFolder, onUploaded }: UploadFilesDialogProps) {
+export function UploadFilesDialog({ open, onClose, projects, defaultProjectId, defaultFolder, onUploaded, showJournal = false }: UploadFilesDialogProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [projectId, setProjectId] = useState<number | "">(defaultProjectId ?? "");
   const [folder, setFolder] = useState<string>(defaultFolder);
@@ -61,9 +62,10 @@ export function UploadFilesDialog({ open, onClose, projects, defaultProjectId, d
   const isKb = projectId === "";
   const kbBucket = isKb ? bucketOf(folder) : null;
   const requireFolder = isKb;
+  const visibleBuckets = showJournal ? KB_BUCKETS : KB_BUCKETS.filter((b) => b !== "journal");
   const bucketFilteredFolders = isKb
     ? folderOptions.filter((f) =>
-        KB_BUCKETS.some((b) => f === b || f.startsWith(`${b}/`) || f.startsWith(`${b}\\`))
+        visibleBuckets.some((b) => f === b || f.startsWith(`${b}/`) || f.startsWith(`${b}\\`))
       )
     : folderOptions;
   const acceptAttr = isKb ? acceptForFolder(folder) : null;
@@ -73,7 +75,11 @@ export function UploadFilesDialog({ open, onClose, projects, defaultProjectId, d
     e.preventDefault();
     if (files.length === 0) return;
     if (requireFolder && !folder) {
-      setError("Pick a KB folder (journal, knowledge, mermaid, or html - or a subfolder).");
+      setError(
+        showJournal
+          ? "Pick a KB folder (journal, knowledge, mermaid, or html - or a subfolder)."
+          : "Pick a KB folder (knowledge, mermaid, or html - or a subfolder)."
+      );
       return;
     }
     if (mismatched.length > 0) {
@@ -173,13 +179,13 @@ export function UploadFilesDialog({ open, onClose, projects, defaultProjectId, d
                       type="text"
                       value={folder}
                       onChange={(e) => setFolder(e.target.value)}
-                      placeholder="e.g. knowledge or journal/2026"
+                      placeholder={showJournal ? "e.g. knowledge or journal/2026" : "e.g. knowledge or mermaid"}
                       list="kb-bucket-hints"
                       className="w-full bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded px-3 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-amber-accent/50"
                       required
                     />
                     <datalist id="kb-bucket-hints">
-                      {KB_BUCKETS.map((b) => <option key={b} value={b} />)}
+                      {visibleBuckets.map((b) => <option key={b} value={b} />)}
                     </datalist>
                   </>
                 ) : (

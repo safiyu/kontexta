@@ -179,12 +179,15 @@ When you register a project with kontexta (via the MCP `projects_register` tool)
 
 | Agent | Path inspected |
 | :--- | :--- |
+| Universal / Codex / Windsurf / OpenCode | `AGENTS.md` |
 | Claude Code | `CLAUDE.md` |
-| Codex | `AGENTS.md` |
 | Gemini | `GEMINI.md` |
+| Antigravity | `ANTIGRAVITY.md` |
 | Cursor | `.cursor/rules/*.mdc` |
 | Continue | `.continue/rules/*.md` |
 | Aider | `.aider.conf.yml`, `.aider/*.md` |
+| Cline | `.clinerules` |
+| GitHub Copilot | `.github/copilot-instructions.md` |
 
 Multiple matches are all surfaced — a repo with both `CLAUDE.md` and `AGENTS.md` (Claude Code + Codex side-by-side) gets the rules block injected into both. Symlinks are skipped defensively.
 
@@ -193,7 +196,7 @@ Multiple matches are all surfaced — a repo with both `CLAUDE.md` and `AGENTS.m
 `projects_register` returns a `recommendation` field in its response:
 
 - **Update mode** — one or more context files were detected. The agent surfaces the recommendation, asks the user, and on Yes calls `admin_onboard_agent` with `{ project_id, files: [...] }`.
-- **Create mode** — no context file exists. The agent asks which client you want to scaffold for (`claude-code` | `codex` | `gemini` | `cursor` | `continue` | `aider` | `cline` | `copilot` | `generic`) and calls `admin_onboard_agent` with `{ project_id, target_agent }`. The right canonical filename is created with a starter scaffold plus the rules block.
+- **Create mode** — no context file exists. The agent asks which client you want to scaffold for (`generic` | `claude-code` | `codex` | `gemini` | `antigravity` | `cursor` | `windsurf` | `opencode` | `continue` | `aider` | `cline` | `copilot`) and calls `admin_onboard_agent` with `{ project_id, target_agent }`. The right canonical filename is created with a starter scaffold plus the rules block (`generic`, `codex`, `windsurf`, and `opencode` scaffold `AGENTS.md`).
 
 No file is ever written without explicit user consent — the recommendation is plain JSON; the agent must surface it and act on the user's reply.
 

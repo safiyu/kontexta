@@ -322,7 +322,7 @@ export function search(filters: SearchFilters): FileRecordWithRank[] {
     return stmt.all(...params) as FileRecordWithRank[];
   } catch (e: any) {
     const msg = String(e?.message ?? e);
-    if (/fts5|MATCH|malformed/i.test(msg)) {
+    if (/fts5|MATCH|malformed|no such column|unterminated string/i.test(msg)) {
       throw new FtsQueryError(`Invalid search query: ${msg}`);
     }
     throw e;

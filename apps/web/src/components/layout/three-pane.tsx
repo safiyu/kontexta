@@ -16,9 +16,18 @@ interface ThreePaneProps {
   leftRail?: ReactNode;
   middle: ReactNode;
   right: ReactNode;
+  isPhone?: boolean;
+  mobileTab?: "browse" | "files" | "read";
 }
 
-export function ThreePane({ left, leftRail, middle, right }: ThreePaneProps) {
+export function ThreePane({
+  left,
+  leftRail,
+  middle,
+  right,
+  isPhone = false,
+  mobileTab = "files",
+}: ThreePaneProps) {
   const [leftWidth, setLeftWidth] = useState(DEFAULT_LEFT);
   const [middleWidth, setMiddleWidth] = useState(DEFAULT_MIDDLE);
   const [hydrated, setHydrated] = useState(false);
@@ -69,35 +78,72 @@ export function ThreePane({ left, leftRail, middle, right }: ThreePaneProps) {
     draggingRef.current = null;
   };
 
+  const showLeftRail = !isPhone && isTablet && !!leftRail;
+
   return (
     <div className="flex flex-1 min-h-0" onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
-      {isTablet && leftRail ? (
+      {showLeftRail ? (
         leftRail
       ) : (
         <>
           <div
-            style={{ width: leftWidth }}
-            className="shrink-0 h-full overflow-y-auto bg-[var(--bg-primary)] border-r border-[var(--border)] scrollbar-thin"
+            style={isPhone ? undefined : { width: leftWidth }}
+            className={
+              isPhone
+                ? mobileTab === "browse"
+                  ? "flex-1 w-full h-full overflow-y-auto bg-[var(--bg-primary)] scrollbar-thin"
+                  : "hidden"
+                : "shrink-0 h-full overflow-y-auto bg-[var(--bg-primary)] border-r border-[var(--border)] scrollbar-thin"
+            }
             onScroll={(e) => e.stopPropagation()}
           >
             {left}
           </div>
-          <div
-            onPointerDown={onPointerDown("left")}
-            className="w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40 transition-colors z-10"
-          />
+          {!isPhone && (
+            <div
+              onPointerDown={onPointerDown("left")}
+              className="w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40 transition-colors z-10"
+            />
+          )}
         </>
       )}
-      <div style={{ width: middleWidth }} className="shrink-0 h-full overflow-y-auto bg-[var(--bg-primary)] border-r border-[var(--border)]">
+      <div
+        style={isPhone ? undefined : { width: middleWidth }}
+        className={
+          isPhone
+            ? mobileTab === "files"
+              ? "flex-1 w-full h-full overflow-y-auto bg-[var(--bg-primary)]"
+              : "hidden"
+            : "shrink-0 h-full overflow-y-auto bg-[var(--bg-primary)] border-r border-[var(--border)]"
+        }
+      >
         {middle}
       </div>
+      {!isPhone && (
+        <div
+          onPointerDown={onPointerDown("middle")}
+          className="w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40 transition-colors z-10"
+        />
+      )}
       <div
-        onPointerDown={onPointerDown("middle")}
-        className="w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40 transition-colors z-10"
-      />
-      <div className="flex-1 min-w-0 bg-[var(--bg-secondary)] dark:bg-[var(--bg-primary)] p-3 lg:p-4 transition-all overflow-y-auto flex flex-col">
-        <div className="flex-1 min-w-0 overflow-auto floating-surface rounded-2xl shadow-2xl relative">
-          <div className="absolute inset-0 pointer-events-none border border-amber-accent/10 rounded-2xl z-20" />
+        className={
+          isPhone
+            ? mobileTab === "read"
+              ? "flex-1 min-w-0 bg-[var(--bg-primary)] overflow-y-auto flex flex-col"
+              : "hidden"
+            : "flex-1 min-w-0 bg-[var(--bg-secondary)] dark:bg-[var(--bg-primary)] p-3 lg:p-4 transition-all overflow-y-auto flex flex-col"
+        }
+      >
+        <div
+          className={
+            isPhone
+              ? "flex-1 min-w-0 overflow-auto relative"
+              : "flex-1 min-w-0 overflow-auto floating-surface rounded-2xl shadow-2xl relative"
+          }
+        >
+          {!isPhone && (
+            <div className="absolute inset-0 pointer-events-none border border-amber-accent/10 rounded-2xl z-20" />
+          )}
           {right}
         </div>
       </div>
