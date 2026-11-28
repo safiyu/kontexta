@@ -17,6 +17,7 @@ import {
   createRevision,
   computeUnifiedDiff,
 } from "../revisions/index.js";
+import { syncFileChunks } from "../retrieval/chunker.js";
 
 /** Git tree paths always use forward slashes, regardless of host OS. */
 const toGitPath = (p: string): string => p.split(sep).join("/");
@@ -257,6 +258,7 @@ export async function restoreVersion(
         updateStmt.run(restoredContent, hash, file.id);
         deleteFtsStmt.run(file.id);
         insertFtsStmt.run(file.id, file.title, restoredContent);
+        try { syncFileChunks(file.id, file.title, restoredContent, { db }); } catch {}
         createRevision(db, {
           fileId: file.id,
           content: restoredContent,
@@ -334,6 +336,7 @@ export async function restoreVersion(
           updateStmt.run(hash, file.id);
           deleteFtsStmt.run(file.id);
           insertFtsStmt.run(file.id, file.title, contentForFts);
+          try { syncFileChunks(file.id, file.title, contentForFts, { db }); } catch {}
         })();
       } catch (e) {
         // Disk is the source of truth; the watcher will re-sync FTS on

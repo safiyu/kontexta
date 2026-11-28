@@ -70,6 +70,8 @@ import {
   getConflict,
   resolveConflict,
   countUnresolvedConflicts,
+  hybridSearch,
+  analyzeKnowledgeHygiene,
 } from "kxta-core";
 import RE2Class from "./re2-compat.js";
 import type RE2 from "re2";
@@ -1283,8 +1285,10 @@ server.tool(
     max_tokens: z.number().int().positive().optional().describe("Token budget when `include_bodies` is true (default 12000). Files added in rank order until the next would exceed; remainder go to `meta.skipped[]`. Ignored otherwise."),
     rerank: z.boolean().optional().describe("When true, rerank search matches using local cross-encoder neural model and soft content-class arbitration. Defaults to kontexta.json search.rerank.enabled (or true if model available)."),
     check_sufficiency: z.boolean().optional().describe("When include_bodies is true, evaluate retrieval sufficiency with non-autoregressive decision model. Default true."),
+    hybrid: z.boolean().optional().describe("When true (default), combine FTS5 BM25 with local semantic vector search via RRF (falls back cleanly to BM25 if embeddings are unavailable)."),
+    chunk_level: z.boolean().optional().describe("When include_bodies is true, pack only the most relevant heading-aware sections instead of full files to save tokens. Default false."),
   },
-  async ({ query, project_id, tags, favorite, kind, include_bodies, format, max_tokens, rerank, check_sufficiency }) => {
+  async ({ query, project_id, tags, favorite, kind, include_bodies, format, max_tokens, rerank, check_sufficiency, hybrid, chunk_level }) => {
     const filters: any = { query };
     if (project_id !== undefined) filters.project_id = project_id;
     if (tags !== undefined) filters.tags = tags;
@@ -1300,6 +1304,7 @@ server.tool(
     const relevanceFloor = cfg.search?.verdicts?.relevance_floor;
     const rerankModel = cfg.search?.rerank?.model;
     const rerankTimeoutMs = cfg.search?.rerank?.timeout_ms;
+    const useHybrid = hybrid ?? true;
 
     if (include_bodies) {
       let bundleResult;
@@ -1315,6 +1320,8 @@ server.tool(
           intent_routing: cfg.search?.verdicts?.intent_routing,
           model: rerankModel,
           timeout_ms: rerankTimeoutMs,
+          hybrid: useHybrid,
+          chunk_level: chunk_level ?? false,
         });
       } catch (e: any) {
         if (e instanceof FtsQueryError) {
@@ -1329,15 +1336,36 @@ server.tool(
 
     let result: any[];
     let rerankFallback = false;
+    let searchMode: "hybrid" | "bm25_fallback" | "bm25" = useHybrid ? "hybrid" : "bm25";
     try {
       if (shouldRerank) {
-        const rawHits = search({ ...filters, limit: candidateLimit, raw_bm25_order: true });
+        let rawHits: any[];
+        if (useHybrid) {
+          const hRes = await hybridSearch({
+            ...filters,
+            limit: candidateLimit,
+            raw_bm25_order: true,
+            skip_backfill: false,
+          });
+          rawHits = hRes.matches;
+          searchMode = hRes.mode;
+        } else {
+          rawHits = search({ ...filters, limit: candidateLimit, raw_bm25_order: true });
+        }
+
         if (rawHits.length > 1) {
           const candidates = rawHits.map((h) => {
             let content = "";
-            try {
-              content = readFile(h.id).content;
-            } catch {}
+            if (h.best_chunk?.content) {
+              content =
+                h.best_chunk.heading_path && h.best_chunk.heading_path !== h.title
+                  ? `${h.best_chunk.heading_path}\n${h.best_chunk.content}`
+                  : h.best_chunk.content;
+            } else {
+              try {
+                content = readFile(h.id).content;
+              } catch {}
+            }
             return {
               id: h.id,
               title: h.title,
@@ -1372,14 +1400,23 @@ server.tool(
             }));
           } else {
             // Reranker unavailable (model missing, timeout, or error):
-            // fall back to the FULL legacy search so recall is not capped
-            // at the candidate pool size.
+            // fall back to full recall ordering.
             rerankFallback = true;
-            result = search(filters);
+            if (useHybrid) {
+              const hRes = await hybridSearch({ ...filters, skip_backfill: true });
+              result = hRes.matches;
+              searchMode = hRes.mode;
+            } else {
+              result = search(filters);
+            }
           }
         } else {
           result = rawHits;
         }
+      } else if (useHybrid) {
+        const hRes = await hybridSearch({ ...filters, skip_backfill: false });
+        result = hRes.matches;
+        searchMode = hRes.mode;
       } else {
         result = search(filters);
       }
@@ -1389,10 +1426,14 @@ server.tool(
       }
       throw e;
     }
-    const annotated = attachTags(result.map(annotateTokens));
+    const stripChunkBody = (m: any) =>
+      m?.best_chunk
+        ? { ...m, best_chunk: (({ content: _c, ...rest }) => rest)(m.best_chunk) }
+        : m;
+    const annotated = attachTags(result.map((r) => annotateTokens(stripChunkBody(r))));
     const total_est_tokens = annotated.reduce((s, f) => s + (f.est_tokens ?? 0), 0);
     return {
-      content: [{ type: "text", text: JSON.stringify({ matches: annotated, total_est_tokens, ...(rerankFallback ? { rerank_fallback: true, note: "reranker unavailable; results in BM25 order" } : {}) }, null, 2) }],
+      content: [{ type: "text", text: JSON.stringify({ matches: annotated, search_mode: searchMode, total_est_tokens, ...(rerankFallback ? { rerank_fallback: true, note: "reranker unavailable; results in BM25/RRF order" } : {}) }, null, 2) }],
     };
   }
 );
@@ -2351,17 +2392,42 @@ server.tool(
 
 server.tool(
   "admin_overview",
-  "Vault-state snapshot. `mode: 'stats'` = aggregate counts for a scope: `file_count`, `untagged_count`, `favorite_count`, `top_tags`. With `project_id` omitted (everything), also returns `by_project` breakdown. `include_token_total: true` stat()s every matching file on disk to compute a body-size estimate, measurably slower on large vaults; default false. `mode: 'whats_new'` = list files created or modified since a checkpoint (`since`, REQUIRED for this mode, ISO-8601 like `2025-01-15T00:00:00Z` or relative durations like `1h`/`7d`/`2w`; invalid formats throw); CAVEAT: hard-deleted files are NOT surfaced, only mtime-driven changes. Both modes: `project_id: null` = KB only; omit = everything. Read-only; no side effects, auth, or rate limits. Use `stats` as a cheap dashboard or to spot untagged content for cleanup (for live disk-vs-index drift use `files_diff_against_disk`); use `whats_new` at session start to catch up.",
+  "Vault-state snapshot. `mode: 'stats'` = aggregate counts for a scope: `file_count`, `untagged_count`, `favorite_count`, `top_tags`. With `project_id` omitted (everything), also returns `by_project` breakdown. `include_token_total: true` stat()s every matching file on disk to compute a body-size estimate, measurably slower on large vaults; default false. `mode: 'whats_new'` = list files created or modified since a checkpoint (`since`, REQUIRED for this mode, ISO-8601 like `2025-01-15T00:00:00Z` or relative durations like `1h`/`7d`/`2w`; invalid formats throw); CAVEAT: hard-deleted files are NOT surfaced, only mtime-driven changes. `mode: 'hygiene'` = detect near-duplicate files, note-vs-dictionary semantic overlaps, and stale project-file references inside KB docs (plus chunk/embedding coverage stats). Both modes: `project_id: null` = KB only; omit = everything. Read-only unless `backfill_embeddings: true` in hygiene mode.",
   {
-    mode: z.enum(["stats", "whats_new"]).describe("Which snapshot to return. 'whats_new' requires `since`."),
+    mode: z.enum(["stats", "whats_new", "hygiene"]).describe("Which snapshot to return. 'whats_new' requires `since`; 'hygiene' inspects duplicates, dictionary overlaps, and stale project refs."),
     project_id: z.number().nullable().optional().describe("Filter to a single project. Pass null for KB-only. Omit for everything."),
     top_tags: z.number().int().positive().max(100).optional().describe("mode='stats' only: how many top tags to return (default 10)"),
     include_token_total: z.boolean().optional().describe("mode='stats' only: if true, stat every matching file on disk to compute total est_tokens. Default false (cheap)."),
     since: z.string().optional().describe("REQUIRED for mode='whats_new'. ISO 8601 timestamp or relative duration (e.g. \"1h\", \"7d\", \"2w\")."),
     include_tags: z.boolean().optional().describe("mode='whats_new' only: attach tags[] to each file. Default true."),
-    limit: z.number().optional().describe("mode='whats_new' only: max files returned. Default 200."),
+    limit: z.number().optional().describe("mode='whats_new' or 'hygiene': max items returned."),
+    duplicate_threshold: z.number().min(0.5).max(1).optional().describe("mode='hygiene' only: cosine similarity threshold for near-duplicates (default 0.86)."),
+    overlap_threshold: z.number().min(0.5).max(1).optional().describe("mode='hygiene' only: cosine similarity threshold for note-vs-dictionary overlaps (default 0.78)."),
+    include_journal: z.boolean().optional().describe("mode='hygiene' only: include journal files in hygiene checks (default false)."),
+    backfill_embeddings: z.boolean().optional().describe("mode='hygiene' only: lazily chunk and embed unindexed files before scanning (default false)."),
   },
-  async ({ mode, project_id, top_tags, include_token_total, since, include_tags, limit }) => {
+  async ({ mode, project_id, top_tags, include_token_total, since, include_tags, limit, duplicate_threshold, overlap_threshold, include_journal, backfill_embeddings }) => {
+    if (mode === "hygiene") {
+      try {
+        const report = await analyzeKnowledgeHygiene({
+          ...(project_id !== undefined ? { project_id } : {}),
+          ...(duplicate_threshold !== undefined ? { duplicate_threshold } : {}),
+          ...(overlap_threshold !== undefined ? { overlap_threshold } : {}),
+          ...(include_journal !== undefined ? { include_journal } : {}),
+          ...(backfill_embeddings !== undefined ? { backfill_embeddings } : {}),
+          ...(limit !== undefined ? { limit } : {}),
+        });
+        return {
+          content: [{ type: "text", text: JSON.stringify(report, null, 2) }],
+        };
+      } catch (e) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: JSON.stringify({ error: (e as Error).message }, null, 2) }],
+        };
+      }
+    }
+
     if (mode === "whats_new") {
       if (!since) {
         return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: "mode='whats_new' requires `since`" }, null, 2) }] };

@@ -1,6 +1,6 @@
 import { checkAuth } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
-import { refreshIndex, listProjects } from "kxta-core";
+import { refreshIndex, listProjects, ensureChunksAndEmbeddings } from "kxta-core";
 import { DATA_DIR, ensureDbInitialized } from "@/lib/db-init";
 
 interface ScopeReport {
@@ -76,11 +76,19 @@ export async function POST(req: NextRequest) {
       { newly_indexed: 0, refreshed: 0, pruned: 0, errors: 0 },
     );
 
+    let embeddings: { chunked_files: number; embedded_chunks: number; pending_chunks: number; model_available: boolean } | undefined;
+    try {
+      embeddings = await ensureChunksAndEmbeddings({ maxEmbed: 200 });
+    } catch {
+      // Non-fatal: FTS reindex still succeeded
+    }
+
     return NextResponse.json({
       success: true,
       duration_ms: Date.now() - startedAt,
       totals,
       scopes: reports,
+      ...(embeddings ? { embeddings } : {}),
     });
   } catch (error: any) {
     console.error("[api/reindex] failed:", error);

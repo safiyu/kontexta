@@ -19,6 +19,7 @@ import { getMachineId } from "../identity/machine.js";
 import { enqueueOp } from "../storage/outbox.js";
 import { inRemoteApply } from "../storage/apply.js";
 import { createRevision } from "../revisions/index.js";
+import { syncFileChunks } from "../retrieval/chunker.js";
 import type { Op } from "../storage/op.js";
 
 export interface FileRecordWithRank extends FileRecord {
@@ -300,6 +301,20 @@ export function search(filters: SearchFilters): FileRecordWithRank[] {
       sql += " AND files.content_class = ?";
       params.push(filters.content_class);
     }
+  }
+
+  if (filters.exclude_journal) {
+    sql += ` AND NOT (
+      COALESCE(files.content_class, '') = 'journal'
+      OR (
+        files.project_id IS NULL
+        AND (
+          files.path LIKE '%/knowledge/journal/%'
+          OR files.path LIKE '%\\knowledge\\journal\\%'
+          OR files.path LIKE 'knowledge/journal/%'
+        )
+      )
+    )`;
   }
 
   // Dictionary-wins ordering: authoritative KB hits sort above everything
@@ -689,6 +704,7 @@ function reconcileIndex(opts: ReconcileOptions): ReconcileResult {
             // rowid if any historical delete path skipped FTS cleanup.
             ftsDelete.run(fileId);
             ftsInsert.run(fileId, r.title, r.content);
+            try { syncFileChunks(fileId, r.title, r.content); } catch {}
             if (storageType === "local") {
               createRevision(db, {
                 fileId,
@@ -705,6 +721,7 @@ function reconcileIndex(opts: ReconcileOptions): ReconcileResult {
           updateStmt.run(r.hash, storedContent, existing.id);
           ftsDelete.run(existing.id);
           ftsInsert.run(existing.id, r.title, r.content);
+          try { syncFileChunks(existing.id, r.title, r.content); } catch {}
           if (storageType === "local") {
             createRevision(db, {
               fileId: existing.id,

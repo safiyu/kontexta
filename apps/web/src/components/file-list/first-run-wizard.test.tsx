@@ -119,4 +119,18 @@ describe("FirstRunWizard", () => {
     expect(await screen.findByRole("button", { name: "Connect MCP for Gemini CLI" })).toBeTruthy();
     expect(screen.getByText("Connect your agents")).toBeTruthy();
   });
+
+  it("preserves initially enabled agents when toggling another agent immediately on render", async () => {
+    state.agents = state.agents.map((a: any) =>
+      a.id === "claude-code" ? { ...a, enabled: true, hooks_installed: true } : a,
+    );
+    renderWizard();
+    fireEvent.click(await screen.findByLabelText("Gemini CLI"));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByText("Connect your agents")).toBeTruthy();
+    expect(patches).toEqual([{ id: "gemini", enabled: true }]);
+    expect(screen.getByText(/Claude Code installed/)).toBeTruthy();
+    expect(screen.getByText(/Gemini CLI installed/)).toBeTruthy();
+  });
 });

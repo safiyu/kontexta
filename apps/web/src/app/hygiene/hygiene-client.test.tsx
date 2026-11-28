@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import { HygieneClient } from "./hygiene-client";
+
+const mockPush = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: mockPush,
+  }),
+}));
+
+beforeEach(() => {
+  mockPush.mockReset();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("HygieneClient", () => {
+  it("renders hygiene report tabs, navigates to /?file=<id>, and triggers embedding backfill", async () => {
+    const sampleReport = {
+      summary: {
+        duplicates_count: 1,
+        dictionary_overlaps_count: 0,
+        stale_references_count: 1,
+      },
+      embedding_stats: {
+        total_files: 4,
+        chunked_files: 4,
+        total_chunks: 8,
+        embedded_chunks: 4,
+        model_id: "Xenova/all-MiniLM-L6-v2",
+      },
+      duplicates: [
+        {
+          file_a: { id: 10, title: "Doc A", path: "/kb/a.md", project_id: null, content_class: "note" },
+          file_b: { id: 11, title: "Doc B", path: "/kb/b.md", project_id: null, content_class: "note" },
+          similarity: 0.92,
+          same_class: true,
+        },
+      ],
+      dictionary_overlaps: [],
+      stale_references: [
+        {
+          file_id: 21,
+          file_title: "Outdated Spec",
+          file_path: "/kb/spec.md",
+          line: 14,
+          referenced_path: "src/old.ts",
+          project_id: 1,
+          project_name: "app",
+        },
+      ],
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => sampleReport })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ chunked_files: 0, embedded_chunks: 4, pending_chunks: 0, model_available: true }),
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => sampleReport });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<HygieneClient />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/92% similar/)).toBeTruthy();
+      expect(screen.getByText("50%")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Stale References/i }));
+    expect(screen.getByText("src/old.ts")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Open in Vault/i }));
+    expect(mockPush).toHaveBeenCalledWith("/?file=21");
+
+    fireEvent.click(screen.getByRole("button", { name: /Build Embeddings/i }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith("/api/hygiene", { method: "POST" });
+    });
+  });
+});

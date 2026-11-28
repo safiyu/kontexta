@@ -1,6 +1,6 @@
 import { checkAuth } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
-import { search, FtsQueryError, getDatabase, parseGid, type ContentClass, type FileRecord } from "kxta-core";
+import { search, hybridSearch, hasAnyEmbeddings, FtsQueryError, getDatabase, parseGid, type ContentClass, type FileRecord } from "kxta-core";
 import { ensureDbInitialized } from "@/lib/db-init";
 import { isJournalFile } from "@/lib/kb-layout";
 
@@ -250,12 +250,45 @@ export async function GET(req: NextRequest) {
     return NextResponse.json([]);
   }
 
+  const searchMode = searchParams.get("mode");
+  const useHybrid = searchMode === "hybrid" || (searchMode !== "fts" && hasAnyEmbeddings());
+
   try {
+    if (useHybrid) {
+      const hRes = await hybridSearch({
+        query: parsedFilters.textQuery,
+        ...(parsedFilters.tags.length > 0 ? { tags: parsedFilters.tags } : {}),
+        ...(parsedFilters.content_class !== undefined ? { content_class: parsedFilters.content_class } : {}),
+        ...(parsedFilters.favorite ? { favorite: true } : {}),
+        exclude_journal: !effectiveIncludeJournal,
+        skip_backfill: searchMode !== "hybrid",
+      });
+      const sanitizedMatches = hRes.matches.map((m) =>
+        m.best_chunk
+          ? {
+              ...m,
+              best_chunk: {
+                chunk_id: m.best_chunk.chunk_id,
+                chunk_index: m.best_chunk.chunk_index,
+                heading: m.best_chunk.heading,
+                heading_path: m.best_chunk.heading_path,
+                line_start: m.best_chunk.line_start,
+                line_end: m.best_chunk.line_end,
+                est_tokens: m.best_chunk.est_tokens,
+                ...(m.best_chunk.score !== undefined ? { score: m.best_chunk.score } : {}),
+              },
+            }
+          : m
+      );
+      return NextResponse.json(filterTextResults(sanitizedMatches, effectiveIncludeJournal));
+    }
+
     const results = search({
       query: parsedFilters.textQuery,
       ...(parsedFilters.tags.length > 0 ? { tags: parsedFilters.tags } : {}),
       ...(parsedFilters.content_class !== undefined ? { content_class: parsedFilters.content_class } : {}),
       ...(parsedFilters.favorite ? { favorite: true } : {}),
+      exclude_journal: !effectiveIncludeJournal,
     });
     return NextResponse.json(filterTextResults(results, effectiveIncludeJournal));
   } catch (e: any) {

@@ -93,4 +93,6 @@ export interface SearchFilters {
    * Useful for feeding an unbiased candidate pool to the cross-encoder reranker.
    */
   raw_bm25_order?: boolean;
+  /** When true, exclude journal files from SQL search results before LIMIT. */
+  exclude_journal?: boolean;
 }

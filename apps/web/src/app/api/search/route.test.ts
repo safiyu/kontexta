@@ -345,4 +345,64 @@ describe("search API route (GET /api/search)", () => {
     expect(crowdedRes.status).toBe(200);
     expect((await crowdedRes.json()).map((r: any) => r.id)).toEqual([oldNote.id]);
   });
+
+  it("uses hybrid search + returns best_chunk and vector matches when embeddings exist in file_chunks", async () => {
+    ensureDbInitialized();
+    const { encodeVector, getDatabase, inferenceRuntime } = await import("kxta-core");
+    const { vi } = await import("vitest");
+    const dataDir = getDataDir();
+
+    const file = await createFile({
+      title: "Chunked Guide",
+      content: "## Intro\nSetup guide.\n\n## Rate Limits\nConfigure token bucket throttling.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const db = getDatabase();
+    db.prepare(
+      "UPDATE file_chunks SET embedding = ?, embedding_model = 'Xenova/all-MiniLM-L6-v2', embedding_dim = 3 WHERE file_id = ? AND heading = 'Rate Limits'"
+    ).run(encodeVector([1, 0, 0]), file.id);
+
+    const spy = vi.spyOn(inferenceRuntime, "getModelSession").mockResolvedValue({
+      config: { modelId: "Xenova/all-MiniLM-L6-v2", device: "cpu", timeoutMs: 100 },
+      device: "cpu",
+      cacheDir: dataDir,
+      loadedAt: Date.now(),
+      memoryRssBytes: 0,
+      instance: async () => ({ tolist: () => [[1, 0, 0]] }),
+    } as any);
+
+    try {
+      // Query "burst" has zero keyword overlap with file, so only vector leg finds it
+      const res = await GET(new NextRequest("http://localhost/api/search?q=burst"));
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body).toHaveLength(1);
+      expect(body[0].id).toBe(file.id);
+      expect(body[0].match_source).toBe("vector");
+      expect(body[0].best_chunk?.heading_path).toBe("Rate Limits");
+      expect(body[0].best_chunk?.content).toBeUndefined();
+
+      // Journal files should be excluded by default in hybrid search too
+      const journalFile = await createFile({
+        title: "Daily Journal Log",
+        content: "## Morning\nJournal log discussing token bucket burst limits.",
+        destination: "knowledge",
+        folder: "knowledge/journal",
+        dataDir,
+      });
+      db.prepare(
+        "UPDATE file_chunks SET embedding = ?, embedding_model = 'Xenova/all-MiniLM-L6-v2', embedding_dim = 3 WHERE file_id = ?"
+      ).run(encodeVector([1, 0, 0]), journalFile.id);
+
+      const defaultRes = await GET(new NextRequest("http://localhost/api/search?q=burst"));
+      const defaultIds = (await defaultRes.json()).map((r: any) => r.id);
+      expect(defaultIds).toEqual([file.id]);
+      expect(defaultIds).not.toContain(journalFile.id);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

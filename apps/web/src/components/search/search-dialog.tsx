@@ -30,6 +30,13 @@ export interface SearchResult {
   content_class?: string | null;
   match_excerpt?: string | null;
   title_highlight?: string | null;
+  match_source?: "hybrid" | "bm25" | "vector";
+  best_chunk?: {
+    heading?: string;
+    heading_path?: string;
+    line_start?: number;
+    line_end?: number;
+  };
 }
 
 /**
@@ -325,12 +332,25 @@ export function SearchDialog({
                         ? renderHighlighted(result.title_highlight)
                         : result.title}
                     </div>
-                    {result.content_class && (
-                      <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border)]">
-                        {result.content_class}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {result.match_source === "vector" && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wider bg-amber-accent/15 text-[var(--accent)] border border-amber-accent/30">
+                          semantic
+                        </span>
+                      )}
+                      {result.content_class && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border border-[var(--border)]">
+                          {result.content_class}
+                        </span>
+                      )}
+                    </div>
                   </div>
+                  {result.best_chunk?.heading_path && result.best_chunk.heading_path !== result.title && (
+                    <div className="text-[11px] text-[var(--accent)]/90 truncate">
+                      § {result.best_chunk.heading_path}
+                      {result.best_chunk.line_start ? ` (L${result.best_chunk.line_start})` : ""}
+                    </div>
+                  )}
                   {result.match_excerpt && (
                     <div className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-relaxed">
                       {renderHighlighted(result.match_excerpt)}

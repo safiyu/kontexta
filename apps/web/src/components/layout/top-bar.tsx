@@ -2,7 +2,7 @@
 
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
-import { Sun, Moon, AlertTriangle, Menu, Network, Calendar, RotateCw, Settings, Info, Upload, Eye } from "lucide-react";
+import { Sun, Moon, AlertTriangle, Menu, Network, Calendar, RotateCw, Settings, Info, Upload, Eye, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -171,6 +171,15 @@ export function TopBar({
         </button>
 
         <button
+          onClick={() => router.push("/hygiene")}
+          className="hidden md:inline-flex btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0"
+          aria-label="Open Knowledge Hygiene"
+          title="Open Knowledge Hygiene"
+        >
+          Hygiene
+        </button>
+
+        <button
           onClick={() => router.push("/calendar")}
           className="hidden md:inline-flex btn btn-sm sm:btn-md !font-mono font-bold uppercase tracking-wider text-[var(--accent)] bp-toolbar-btn whitespace-nowrap shrink-0"
           aria-label="Open Calendar"
@@ -255,6 +264,7 @@ export function TopBar({
             }
             items={[
               { label: "Graph", onSelect: () => router.push("/graph"), icon: <Network className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
+              { label: "Hygiene", onSelect: () => router.push("/hygiene"), icon: <Sparkles className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
               { label: "Calendar", onSelect: () => router.push("/calendar"), icon: <Calendar className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
               { label: reindexing ? "Reindexing…" : "Reindex", onSelect: handleReindex, icon: <RotateCw className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
               { label: "Configure", onSelect: onConfigure, icon: <Settings className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },

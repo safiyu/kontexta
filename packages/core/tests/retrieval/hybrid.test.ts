@@ -1,0 +1,183 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createDatabase, closeDatabase } from "../../src/db/index.js";
+import { createFile } from "../../src/files/index.js";
+import { bundleSearch } from "../../src/bundle/index.js";
+import { hybridSearch } from "../../src/retrieval/hybrid.js";
+import type { EmbedFn } from "../../src/inference/embeddings.js";
+
+// Deterministic keyword-concept embedder: maps distinct synonyms to orthogonal axes
+// so semantic matches work offline with zero ONNX weights.
+const fakeEmbed: EmbedFn = async (texts) =>
+  texts.map((t) => {
+    const s = t.toLowerCase();
+    const authAxis =
+      s.includes("oauth") || s.includes("jwt") || s.includes("login") || s.includes("authentication") || s.includes("credential")
+        ? 1
+        : 0;
+    const dbAxis = s.includes("postgres") || s.includes("sqlite") || s.includes("database") ? 1 : 0;
+    const billingAxis = s.includes("stripe") || s.includes("invoice") || s.includes("payment") ? 1 : 0;
+    return [authAxis + 0.05, dbAxis + 0.05, billingAxis + 0.05];
+  });
+
+describe("retrieval/hybrid", () => {
+  let dir: string;
+  let dataDir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "kxta-hybrid-"));
+    dataDir = join(dir, "data");
+    mkdirSync(join(dataDir, "knowledge", "notes"), { recursive: true });
+    mkdirSync(join(dataDir, "knowledge", "dictionary"), { recursive: true });
+    createDatabase(join(dir, "test.db"));
+  });
+
+  afterEach(() => {
+    closeDatabase();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("finds semantic vector matches with zero keyword overlap and fuses BM25 + vector via RRF", async () => {
+    const semanticOnly = await createFile({
+      title: "JWT Guide",
+      content: "## Overview\nUse short-lived OAuth credentials for mobile clients.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const both = await createFile({
+      title: "Login Runbook",
+      content: "## Authentication\nAuthentication troubleshooting and OAuth refresh steps.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const unrelated = await createFile({
+      title: "Database Migrations",
+      content: "## SQLite\nHow to run postgres and sqlite migrations.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    // Query uses "authentication" (no keyword "oauth"/"jwt" in semanticOnly!)
+    const res = await hybridSearch({
+      query: "authentication",
+      embedFn: fakeEmbed,
+      min_vector_score: 0.5,
+    });
+
+    expect(res.mode).toBe("hybrid");
+    const ids = res.matches.map((m) => m.id);
+    // "both" hits BM25 + vector -> ranked #1
+    expect(ids[0]).toBe(both.id);
+    // "semanticOnly" hits via vector leg even though it never mentions "authentication"
+    expect(ids).toContain(semanticOnly.id);
+    expect(res.matches.find((m) => m.id === semanticOnly.id)?.match_source).toBe("vector");
+    expect(ids).not.toContain(unrelated.id);
+  });
+
+  it("falls back cleanly to BM25 when embedding model is unavailable", async () => {
+    const f = await createFile({
+      title: "Payments",
+      content: "Stripe webhook handling.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const res = await hybridSearch({
+      query: "Stripe",
+      embedFn: async () => null,
+    });
+
+    expect(res.mode).toBe("bm25_fallback");
+    expect(res.matches.map((m) => m.id)).toEqual([f.id]);
+  });
+
+  it("bundleSearch with hybrid + chunk_level packs only the matching heading section", async () => {
+    const filler = "Unrelated filler line. ".repeat(40);
+    await createFile({
+      title: "Platform Architecture",
+      content: [
+        `## Intro\n${filler}`,
+        "## Authentication Flow\nUse OAuth PKCE and rotate JWT tokens.",
+        `## Appendix\n${filler}`,
+      ].join("\n\n"),
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const chunkBundle = await bundleSearch(
+      { query: "authentication" },
+      { format: "xml", hybrid: true, chunk_level: true, embedFn: fakeEmbed }
+    );
+
+    expect(chunkBundle.meta.included).toHaveLength(1);
+    expect(chunkBundle.meta.included[0].section).toBe("Authentication Flow");
+    expect(chunkBundle.bundle).toContain('section="Authentication Flow"');
+    expect(chunkBundle.bundle).toContain("OAuth PKCE");
+    expect(chunkBundle.bundle).not.toContain("Unrelated filler line");
+  });
+
+  it("bm25_fallback and non-hybrid bundleSearch select the lexically matching heading section", async () => {
+    const filler = "Introductory background text. ".repeat(15);
+    await createFile({
+      title: "API Operations",
+      content: [
+        `## Intro\n${filler}`,
+        "## Rate Limits\nConfigure token bucket throttling per tenant.",
+        `## Changelog\n${filler}`,
+      ].join("\n\n"),
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const fallback = await hybridSearch({
+      query: "Rate Limits throttling",
+      embedFn: async () => null,
+    });
+    expect(fallback.mode).toBe("bm25_fallback");
+    expect(fallback.matches[0].best_chunk?.heading_path).toBe("Rate Limits");
+
+    const lexicalBundle = await bundleSearch(
+      { query: "Rate Limits throttling" },
+      { format: "xml", hybrid: false, chunk_level: true }
+    );
+    expect(lexicalBundle.meta.included[0].section).toBe("Rate Limits");
+    expect(lexicalBundle.bundle).toContain("token bucket throttling");
+    expect(lexicalBundle.bundle).not.toContain("Introductory background text");
+  });
+
+  it("excludes journal files in SQL when exclude_journal is true", async () => {
+    const j = await createFile({
+      title: "Journal Entry",
+      content: "Deployment checklist completed cleanly.",
+      destination: "knowledge",
+      folder: "knowledge/journal",
+      dataDir,
+    });
+    const note = await createFile({
+      title: "Deployment Note",
+      content: "Deployment checklist steps for prod.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const res = await hybridSearch({
+      query: "Deployment checklist",
+      limit: 1,
+      exclude_journal: true,
+      embedFn: async () => null,
+    });
+    expect(res.matches.map((m) => m.id)).toEqual([note.id]);
+    expect(res.matches.map((m) => m.id)).not.toContain(j.id);
+  });
+});

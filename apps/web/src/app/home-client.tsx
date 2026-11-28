@@ -607,6 +607,7 @@ export default function HomePage() {
     () => [
       { id: "new-file", label: "New File", hint: "Create a KB or project note", onRun: () => setNewFileOpen(true) },
       { id: "graph", label: "Open Knowledge Graph", hint: "/graph", onRun: () => router.push("/graph") },
+      { id: "hygiene", label: "Knowledge Hygiene", hint: "/hygiene", onRun: () => router.push("/hygiene") },
       { id: "toggle-journal", label: showJournal ? "Hide Journal Files" : "Show Journal Files", hint: "Toggle agent journal visibility", onRun: handleToggleShowJournal },
       { id: "refresh", label: "Scan / Refresh Files", hint: "Re-scan disk for changes", onRun: () => { void handleRefresh(); } },
       { id: "calendar", label: "Open Calendar", hint: "/calendar", onRun: () => router.push("/calendar") },

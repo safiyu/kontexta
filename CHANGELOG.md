@@ -6,6 +6,9 @@
 
 - **File ID & GID search.** The webapp search bar (`/api/search` and `SearchDialog`) and file-list filter now recognize numeric IDs (`42`, `#42`, `id:42`, `file:42`, `file_id:42`) and global IDs (`<localId>@<machineId>`, `gid:...`).
 - **Command palette search.** `SearchDialog` renders highlighted `title_highlight` and `match_excerpt` snippets, supports inline filters (`tag:`, `kind:`, `is:fav`, `in:journal`), shows recent files, and includes a `>` command mode.
+- **Heading-aware chunking & SQLite vector index.** Added migration `021-retrieval-chunks.sql` (`file_chunks` table storing heading paths, line offsets, content hashes, and unit-normalized Float32 embeddings) with incremental chunk syncing across file writes and bounded embedding backfill on reindex.
+- **Offline hybrid search & chunk-level context packing.** Combined FTS5 BM25, Float32 vector similarity, and RRF fusion via `hybridSearch` (with lexical heading-chunk selection on BM25 fallback), wired `hybrid` and `chunk_level` options into `bundleSearch` and MCP `files_search`, and surfaced `best_chunk` section matches and `semantic` badges in `/api/search` and `SearchDialog`.
+- **Knowledge Hygiene analysis & dashboard (`/hygiene`).** Added `analyzeKnowledgeHygiene` to detect near-duplicate files, note-vs-dictionary overlaps, and stale repo-relative references; exposed it via MCP `admin_overview(mode="hygiene")`, `/api/hygiene` (`GET` report / `POST` embedding backfill), `/hygiene`, `TopBar`, and the command palette.
 - **Interactive Knowledge Graph (`/graph`).** Visualizes files connected by backlinks and shared tags with pan, zoom, drag, class/tag filters, and direct **Open in Vault** deep linking.
 - **Responsive mobile layout.** Replaced the phone blocker with a 3-tab mobile layout (**Browse** / **Files** / **Read**) and a compact mobile navigation menu in `TopBar`.
 - **First-class `AGENTS.md` onboarding.** Added `AGENTS.md` scaffolds for `windsurf`, `opencode`, and `generic` (default in `OnboardModal`), preserved existing content on create-mode re-runs, and checked in a root `AGENTS.md`.
@@ -17,6 +20,7 @@
 ### Fixed
 
 - **Search error classification & filter parsing.** Mapped FTS5 `no such column` and `unterminated string` errors to `FtsQueryError` (HTTP 400 instead of 500), preserved quoted tag filter values (`tag:"my tag"`), and applied journal filtering in SQL before `LIMIT 50`.
+- **First-run wizard selection race.** Derived initial agent selection synchronously in `FirstRunWizard` instead of seeding via `useEffect`, preventing fast toggles from being overwritten before applying agent selections.
 
 ## 7.2.3 (2026-11-14)
 

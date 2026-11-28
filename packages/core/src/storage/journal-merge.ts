@@ -16,6 +16,7 @@ import { toRelPath, resolveSyncPath } from "./paths.js";
 import { forkConflictFromOp } from "./conflicts.js";
 import type { Op } from "./op.js";
 import { createRevision } from "../revisions/index.js";
+import { syncFileChunks } from "../retrieval/chunker.js";
 
 const DAILY_JOURNAL_REL = /^knowledge\/journal\/journal-\d{4}-\d{2}-\d{2}\.md$/;
 const SEPARATOR = "\n---\n";
@@ -89,6 +90,7 @@ export function mergeJournalInto(db: Database, localGid: string, path: string, r
       );
       db.prepare("DELETE FROM fts_index WHERE rowid = ?").run(row.id);
       db.prepare("INSERT INTO fts_index (rowid, title, content) VALUES (?, ?, ?)").run(row.id, row.title, merged);
+      try { syncFileChunks(row.id, row.title, merged, { db }); } catch {}
       createRevision(db, {
         fileId: row.id,
         content: merged,
