@@ -62,11 +62,55 @@ const PublishDialog = dynamic(
   { ssr: false }
 );
 
+const SearchDialog = dynamic(
+  () => import("@/components/search/search-dialog").then((m) => m.SearchDialog),
+  { ssr: false }
+);
+const AboutDialog = dynamic(
+  () => import("@/components/about/about-dialog").then((m) => m.AboutDialog),
+  { ssr: false }
+);
+const DocsModal = dynamic(
+  () => import("@/components/docs/docs-modal").then((m) => m.DocsModal),
+  { ssr: false }
+);
+const FirstRunWizard = dynamic(
+  () => import("@/components/file-list/first-run-wizard").then((m) => m.FirstRunWizard),
+  { ssr: false }
+);
+const NewFileDialog = dynamic(
+  () => import("@/components/content/new-file-dialog").then((m) => m.NewFileDialog),
+  { ssr: false }
+);
+const NewFolderDialog = dynamic(
+  () => import("@/components/folder-tree/new-folder-dialog").then((m) => m.NewFolderDialog),
+  { ssr: false }
+);
+const DeleteFolderDialog = dynamic(
+  () => import("@/components/folder-tree/delete-folder-dialog").then((m) => m.DeleteFolderDialog),
+  { ssr: false }
+);
+const UnregisterModal = dynamic(
+  () => import("@/components/file-list/unregister-modal").then((m) => m.UnregisterModal),
+  { ssr: false }
+);
+const PublishDialog = dynamic(
+  () => import("@/components/publish/publish-dialog").then((m) => m.PublishDialog),
+  { ssr: false }
+);
+
 type SortBy = "name" | "updated_at" | "created_at";
 
 const SHOW_JOURNAL_STORAGE_KEY = "kontexta:show-journal:v1";
 const RECENT_FILES_STORAGE_KEY = "kontexta:recent-files:v1";
 const FOCUS_MODE_STORAGE_KEY = "kontexta:focus-mode:v1";
+
+/** True once `flag` has ever been true (lets lazily-loaded dialogs mount on first open and stay mounted). */
+function useEverTrue(flag: boolean): boolean {
+  const ever = useRef(false);
+  if (flag) ever.current = true;
+  return ever.current;
+}
 
 /** True once `flag` has ever been true (lets lazily-loaded dialogs mount on first open and stay mounted). */
 function useEverTrue(flag: boolean): boolean {
