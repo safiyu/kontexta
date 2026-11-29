@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28T22:07:37.078Z",
+  "generatedAt": "2026-11-28T23:52:33.354Z",
   "tools": [
     {
       "name": "admin_refresh_session_context",
@@ -1180,6 +1180,10 @@
           "include_journal": {
             "type": "boolean",
             "description": "mode='hygiene' only: include journal files in hygiene checks (default false)."
+          },
+          "include_dismissed": {
+            "type": "boolean",
+            "description": "mode='hygiene' only: include dismissed findings (default false)."
           },
           "backfill_embeddings": {
             "type": "boolean",

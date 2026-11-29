@@ -32,3 +32,23 @@ export {
   type HygieneOptions,
   type HygieneReport,
 } from "./hygiene.js";
+export {
+  hygieneDuplicateKey,
+  hygieneOverlapKey,
+  hygieneStaleKey,
+  dismissHygieneItem,
+  undismissHygieneItem,
+  listHygieneDismissals,
+  getDismissedKeySet,
+  resolveDuplicateFiles,
+  replacePathInMarkdown,
+  replaceStaleReference,
+  editStaleReferenceLine,
+  type HygieneIssueKind,
+  type HygieneDismissal,
+  type ResolveDuplicateOptions,
+  type ResolveDuplicateResult,
+  type ReplaceStaleRefOptions,
+  type ReplaceStaleRefResult,
+  type EditStaleRefLineOptions,
+} from "./hygiene-actions.js";

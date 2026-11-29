@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, extname, join } from "node:path";
 import { getDatabase } from "../db/index.js";
 import { EMBEDDING_MODEL_ID, type EmbedFn } from "../inference/embeddings.js";
 import type { ContentClass } from "../types.js";
@@ -10,6 +10,12 @@ import {
   getEmbeddingStats,
   type EmbeddingStats,
 } from "./vectors.js";
+import {
+  getDismissedKeySet,
+  hygieneDuplicateKey,
+  hygieneOverlapKey,
+  hygieneStaleKey,
+} from "./hygiene-actions.js";
 
 export interface HygieneFileSummary {
   id: number;
@@ -20,31 +26,40 @@ export interface HygieneFileSummary {
 }
 
 export interface DuplicatePair {
+  item_key: string;
   file_a: HygieneFileSummary;
   file_b: HygieneFileSummary;
   similarity: number;
   same_class: boolean;
+  dismissed?: boolean;
 }
 
 export interface DictionaryOverlap {
+  item_key: string;
   note: HygieneFileSummary;
   dictionary: HygieneFileSummary;
   similarity: number;
+  dismissed?: boolean;
 }
 
 export interface StaleReference {
+  item_key: string;
   file_id: number;
   file_title: string;
   file_path: string;
   line: number;
+  line_context: string;
   referenced_path: string;
   project_id: number;
   project_name: string;
+  suggestions: string[];
+  dismissed?: boolean;
 }
 
 export interface HygieneOptions {
   project_id?: number | null;
   include_journal?: boolean;
+  include_dismissed?: boolean;
   duplicate_threshold?: number;
   overlap_threshold?: number;
   limit?: number;
@@ -58,6 +73,7 @@ export interface HygieneReport {
     duplicates_count: number;
     dictionary_overlaps_count: number;
     stale_references_count: number;
+    dismissed_count: number;
   };
   embedding_stats: EmbeddingStats;
   duplicates: DuplicatePair[];
@@ -124,6 +140,124 @@ function extractCandidatePaths(line: string): string[] {
   return candidates;
 }
 
+const MAX_WALK_FILES = 4000;
+const MAX_WALK_DEPTH = 8;
+
+function listProjectRelativeFiles(projectRoot: string): string[] {
+  const out: string[] = [];
+  const stack: Array<{ abs: string; rel: string; depth: number }> = [
+    { abs: projectRoot, rel: "", depth: 0 },
+  ];
+
+  while (stack.length > 0 && out.length < MAX_WALK_FILES) {
+    const cur = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(cur.abs, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const ent of entries) {
+      if (ent.name.startsWith(".")) continue;
+      if (ent.isDirectory() && IGNORED_TOP_DIRS.has(ent.name)) continue;
+      const relPath = cur.rel ? `${cur.rel}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) {
+        if (cur.depth < MAX_WALK_DEPTH) {
+          stack.push({ abs: join(cur.abs, ent.name), rel: relPath, depth: cur.depth + 1 });
+        }
+      } else if (ent.isFile()) {
+        out.push(relPath);
+        if (out.length >= MAX_WALK_FILES) break;
+      }
+    }
+  }
+  return out;
+}
+
+function pathTokens(rel: string): string[] {
+  const withoutExt = rel.replace(/\.[^/.]+$/, "");
+  return Array.from(
+    new Set(
+      withoutExt
+        .toLowerCase()
+        .split(/[/\\._-]+/)
+        .filter((t) => t.length >= 2)
+    )
+  );
+}
+
+function suggestReplacementPaths(
+  projectPaths: string[],
+  missingRel: string,
+  cache: Map<string, string[]>
+): string[] {
+  const missingBase = basename(missingRel);
+  const missingBaseLower = missingBase.toLowerCase();
+  const missingExtLower = extname(missingRel).toLowerCase();
+  const missingStemLower = missingBase
+    .slice(0, missingExtLower ? -missingExtLower.length : undefined)
+    .toLowerCase();
+  const missingTokens = pathTokens(missingRel);
+  const missingTokenSet = new Set(missingTokens);
+
+  const scored = new Map<string, number>();
+
+  for (const pPath of projectPaths) {
+    let filesList = cache.get(pPath);
+    if (!filesList) {
+      filesList = listProjectRelativeFiles(pPath);
+      cache.set(pPath, filesList);
+    }
+
+    for (const cand of filesList) {
+      if (cand === missingRel) continue;
+      const candBase = basename(cand);
+      const candBaseLower = candBase.toLowerCase();
+      const candExtLower = extname(cand).toLowerCase();
+      const candStemLower = candBase
+        .slice(0, candExtLower ? -candExtLower.length : undefined)
+        .toLowerCase();
+
+      let score = 0;
+      if (candBase === missingBase) {
+        score += 100;
+      } else if (
+        candBaseLower === missingBaseLower ||
+        (missingStemLower.length >= 2 && candStemLower === missingStemLower)
+      ) {
+        score += 65;
+      }
+
+      if (missingTokens.length > 0) {
+        const candTokens = pathTokens(cand);
+        let shared = 0;
+        for (const t of candTokens) {
+          if (missingTokenSet.has(t)) shared++;
+        }
+        if (shared > 0) {
+          const unionSize = new Set([...missingTokens, ...candTokens]).size;
+          const jaccard = unionSize > 0 ? shared / unionSize : 0;
+          score += jaccard * 40 + shared * 8;
+        }
+      }
+
+      if (candExtLower && candExtLower === missingExtLower) {
+        score += 10;
+      }
+
+      if (score >= 60) {
+        const prev = scored.get(cand) ?? 0;
+        if (score > prev) scored.set(cand, score);
+      }
+    }
+  }
+
+  return Array.from(scored.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].length - b[0].length || a[0].localeCompare(b[0]))
+    .slice(0, 3)
+    .map(([p]) => p);
+}
+
 /**
  * Analyze the vault for:
  * 1. Near-duplicate files (cosine similarity >= duplicate_threshold)
@@ -148,6 +282,8 @@ export async function analyzeKnowledgeHygiene(
   }
 
   const embeddingStats = getEmbeddingStats(modelId);
+  const dismissedSet = getDismissedKeySet();
+  let dismissedCount = 0;
 
   // 1. Load files in scope
   let fileSql = "SELECT id, title, path, project_id, content_class, content FROM files WHERE 1=1";
@@ -225,27 +361,44 @@ export async function analyzeKnowledgeHygiene(
         const sim = dotProduct(a.vec, b.vec);
 
         if (sim >= dupThreshold) {
-          duplicates.push({
-            file_a: a.file,
-            file_b: b.file,
-            similarity: Number(sim.toFixed(4)),
-            same_class: a.file.content_class === b.file.content_class,
-          });
+          const dupKey = hygieneDuplicateKey(a.file.id, b.file.id);
+          const isDismissed = dismissedSet.has(`duplicate:${dupKey}`);
+          if (isDismissed) dismissedCount++;
+          if (!isDismissed || opts.include_dismissed) {
+            duplicates.push({
+              item_key: dupKey,
+              file_a: a.file,
+              file_b: b.file,
+              similarity: Number(sim.toFixed(4)),
+              same_class: a.file.content_class === b.file.content_class,
+              ...(isDismissed ? { dismissed: true } : {}),
+            });
+          }
         }
 
         if (sim >= overlapThreshold) {
+          let noteSummary: HygieneFileSummary | null = null;
+          let dictSummary: HygieneFileSummary | null = null;
           if (a.file.content_class === "note" && b.file.content_class === "dictionary") {
-            dictionaryOverlaps.push({
-              note: a.file,
-              dictionary: b.file,
-              similarity: Number(sim.toFixed(4)),
-            });
+            noteSummary = a.file;
+            dictSummary = b.file;
           } else if (b.file.content_class === "note" && a.file.content_class === "dictionary") {
-            dictionaryOverlaps.push({
-              note: b.file,
-              dictionary: a.file,
-              similarity: Number(sim.toFixed(4)),
-            });
+            noteSummary = b.file;
+            dictSummary = a.file;
+          }
+          if (noteSummary && dictSummary) {
+            const ovKey = hygieneOverlapKey(noteSummary.id, dictSummary.id);
+            const isDismissed = dismissedSet.has(`overlap:${ovKey}`);
+            if (isDismissed) dismissedCount++;
+            if (!isDismissed || opts.include_dismissed) {
+              dictionaryOverlaps.push({
+                item_key: ovKey,
+                note: noteSummary,
+                dictionary: dictSummary,
+                similarity: Number(sim.toFixed(4)),
+                ...(isDismissed ? { dismissed: true } : {}),
+              });
+            }
           }
         }
       }
@@ -278,6 +431,7 @@ export async function analyzeKnowledgeHygiene(
   if (liveProjects.length > 0) {
     const kbFiles = files.filter((f) => f.project_id === null);
     const seenRef = new Set<string>();
+    const projectFilesCache = new Map<string, string[]>();
 
     for (const kf of kbFiles) {
       let body = kf.content;
@@ -315,17 +469,32 @@ export async function analyzeKnowledgeHygiene(
 
           const existsAnywhere = matchingProjects.some((p) => existsSync(join(p.path, rel)));
           if (!existsAnywhere) {
-            const key = `${kf.id}:${rel}`;
+            const key = hygieneStaleKey(kf.id, rel);
             if (seenRef.has(key)) continue;
             seenRef.add(key);
+
+            const isDismissed = dismissedSet.has(`stale:${key}`);
+            if (isDismissed) dismissedCount++;
+            if (isDismissed && !opts.include_dismissed) continue;
+
+            const suggestions = suggestReplacementPaths(
+              matchingProjects.map((p) => p.path),
+              rel,
+              projectFilesCache
+            );
+
             staleReferences.push({
+              item_key: key,
               file_id: kf.id,
               file_title: kf.title,
               file_path: kf.path,
               line: idx + 1,
+              line_context: line.trim().slice(0, 240),
               referenced_path: rel,
               project_id: matchingProjects[0].id,
               project_name: matchingProjects[0].name,
+              suggestions,
+              ...(isDismissed ? { dismissed: true } : {}),
             });
             if (staleReferences.length >= MAX_STALE_SCAN) break;
           }
@@ -341,6 +510,7 @@ export async function analyzeKnowledgeHygiene(
       duplicates_count: duplicates.length,
       dictionary_overlaps_count: dictionaryOverlaps.length,
       stale_references_count: staleReferences.length,
+      dismissed_count: dismissedCount,
     },
     embedding_stats: embeddingStats,
     duplicates: duplicates.slice(0, limit),

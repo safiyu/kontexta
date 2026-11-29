@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.4.0 (2026-11-29)
+
+### Added
+
+- **Knowledge Hygiene resolution workflows (`/hygiene`, `/api/hygiene/resolve`, migration `022-hygiene-dismissals.sql`).** Added persisted dismissals (`dismiss` / `undismiss` with a **Dismissed** toggle), auto-suggested replacement paths for moved/renamed project files with 1-click **Replace** / **All (N)** rewriting (preserving `./`, `:line`, `#anchor`, `?query` and skipping fenced code blocks), lossless inline **Edit Line** / **Remove Line** actions, a **Compare & Merge** modal (side-by-side preview, editable merge preview, survivor swap, automatic unique-tag migration), and **Copy Agent Prompt** helpers. Added `include_dismissed` support to MCP `admin_overview(mode="hygiene")`.
+- **Redesigned Knowledge Graph (`/graph`, `/api/graph`).** Replaced the fixed-box layout with a pure collision-avoided layout engine supporting **Force**, **Radial** (BFS around focused node), and **Cluster** modes, auto-fit camera framing, cursor-centered wheel zoom, responsive Blueprint grid canvas, curved directional backlink arrows, pill-backed smart labels (`auto` / `all` / `focus`), top-left quick-jump search (`/` + `Enter`), scope/orphan/class-legend filters, **Local 1-hop / 2-hop** neighborhood focus, and a node inspector with inline file content preview.
+
+### Fixed
+
+- **Graph journal filtering before limit.** Excluded journal entries in SQL before `LIMIT 150` in `/api/graph` when journal visibility is off so journal files cannot crowd out KB/project nodes.
+
 ## 7.3.0 (2026-11-28)
 
 ### Added

@@ -10,6 +10,8 @@ export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl;
   const includeJournal =
     searchParams.get("include_journal") === "1" || searchParams.get("include_journal") === "true";
+  const includeDismissed =
+    searchParams.get("include_dismissed") === "1" || searchParams.get("include_dismissed") === "true";
   const projectParam = searchParams.get("project_id");
   const dupParam = Number(searchParams.get("duplicate_threshold"));
   const overlapParam = Number(searchParams.get("overlap_threshold"));
@@ -21,6 +23,7 @@ export async function GET(req: NextRequest) {
   const report = await analyzeKnowledgeHygiene({
     project_id,
     include_journal: includeJournal,
+    include_dismissed: includeDismissed,
     ...(Number.isFinite(dupParam) && dupParam > 0 && dupParam <= 1 ? { duplicate_threshold: dupParam } : {}),
     ...(Number.isFinite(overlapParam) && overlapParam > 0 && overlapParam <= 1 ? { overlap_threshold: overlapParam } : {}),
   });
