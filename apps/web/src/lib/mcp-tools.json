@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T01:02:40.894Z",
+  "generatedAt": "2026-11-29T14:59:58.405Z",
   "tools": [
     {
       "name": "admin_refresh_session_context",
@@ -1123,7 +1123,7 @@
     },
     {
       "name": "admin_overview",
-      "description": "Vault-state snapshot. `mode: 'stats'` = aggregate counts for a scope: `file_count`, `untagged_count`, `favorite_count`, `top_tags`. With `project_id` omitted (everything), also returns `by_project` breakdown. `include_token_total: true` stat()s every matching file on disk to compute a body-size estimate, measurably slower on large vaults; default false. `mode: 'whats_new'` = list files created or modified since a checkpoint (`since`, REQUIRED for this mode, ISO-8601 like `2025-01-15T00:00:00Z` or relative durations like `1h`/`7d`/`2w`; invalid formats throw); CAVEAT: hard-deleted files are NOT surfaced, only mtime-driven changes. `mode: 'hygiene'` = scan Knowledge Base files (`project_id IS NULL`, never physical repo files) for near-duplicate files, note-vs-dictionary semantic overlaps, and stale project-file references inside KB docs (plus chunk/embedding coverage stats). Both modes: `project_id: null` = KB only; omit = everything. Read-only unless `backfill_embeddings: true` in hygiene mode.",
+      "description": "Vault-state snapshot. `mode: 'stats'` = aggregate counts for a scope: `file_count`, `untagged_count`, `favorite_count`, `top_tags`. With `project_id` omitted (everything), also returns `by_project` breakdown. `include_token_total: true` stat()s every matching file on disk to compute a body-size estimate, measurably slower on large vaults; default false. `mode: 'whats_new'` = list files created or modified since a checkpoint (`since`, REQUIRED for this mode, ISO-8601 like `2025-01-15T00:00:00Z` or relative durations like `1h`/`7d`/`2w`; invalid formats throw); CAVEAT: hard-deleted files are NOT surfaced, only mtime-driven changes. `mode: 'hygiene'` = scan Knowledge Base files (`project_id IS NULL`, never physical repo files) for near-duplicate files, note-vs-dictionary semantic overlaps, and stale project-file references inside KB docs (plus chunk/embedding coverage stats). Note: stale-reference checks inspect each project's currently checked-out working tree / active git branch, which may diverge from `main` or other branches. Both modes: `project_id: null` = KB only; omit = everything. Read-only unless `backfill_embeddings: true` in hygiene mode.",
       "inputSchema": {
         "type": "object",
         "properties": {

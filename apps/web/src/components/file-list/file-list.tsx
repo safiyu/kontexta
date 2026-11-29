@@ -60,6 +60,8 @@ interface FileListProps {
   showJournal?: boolean;
 }
 
+const FILE_LIST_PAGE_SIZE = 150;
+
 export function FileList({
   files,
   selectedFileId,
@@ -89,8 +91,12 @@ export function FileList({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [clipDialogOpen, setClipDialogOpen] = useState(false);
   const [onboardOpen, setOnboardOpen] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(FILE_LIST_PAGE_SIZE);
 
-  useEffect(() => { setSelectedIds(new Set()); }, [selectedFolder, selectedProject?.id, selectedSection, filter, sortBy]);
+  useEffect(() => {
+    setSelectedIds(new Set());
+    setVisibleLimit(FILE_LIST_PAGE_SIZE);
+  }, [selectedFolder, selectedProject?.id, selectedSection, filter, sortBy]);
 
   const filteredAndSorted = useMemo(() => {
     let result = [...files];
@@ -198,6 +204,14 @@ export function FileList({
 
     return result;
   }, [files, sortBy, selectedFolder, selectedProject, selectedSection, basePath, filter]);
+
+  useEffect(() => {
+    if (selectedFileId == null) return;
+    const idx = filteredAndSorted.findIndex((f) => f.id === selectedFileId);
+    if (idx >= visibleLimit) {
+      setVisibleLimit(idx + FILE_LIST_PAGE_SIZE);
+    }
+  }, [selectedFileId, filteredAndSorted, visibleLimit]);
 
   return (
     <div className="flex flex-col h-full">
@@ -399,30 +413,43 @@ export function FileList({
           loading={bulkDeleting}
         />
         {filteredAndSorted.length > 0 ? (
-          filteredAndSorted.map((file) => (
-            <FileItem
-              key={file.id}
-              id={file.id}
-              title={file.title}
-              updatedAt={file.updated_at}
-              active={file.id === selectedFileId}
-              onClick={() => onSelectFile(file.id)}
-              estTokens={file.est_tokens}
-              favorite={file.favorite}
-              tags={file.tags ?? undefined}
-              contentClass={file.content_class ?? null}
-              selectMode={selectMode}
-              selected={selectedIds.has(file.id)}
-              onToggleSelect={() => {
-                setSelectedIds((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(file.id)) next.delete(file.id);
-                  else next.add(file.id);
-                  return next;
-                });
-              }}
-            />
-          ))
+          <>
+            {filteredAndSorted.slice(0, visibleLimit).map((file) => (
+              <FileItem
+                key={file.id}
+                id={file.id}
+                title={file.title}
+                updatedAt={file.updated_at}
+                active={file.id === selectedFileId}
+                onClick={() => onSelectFile(file.id)}
+                estTokens={file.est_tokens}
+                favorite={file.favorite}
+                tags={file.tags ?? undefined}
+                contentClass={file.content_class ?? null}
+                selectMode={selectMode}
+                selected={selectedIds.has(file.id)}
+                onToggleSelect={() => {
+                  setSelectedIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(file.id)) next.delete(file.id);
+                    else next.add(file.id);
+                    return next;
+                  });
+                }}
+              />
+            ))}
+            {filteredAndSorted.length > visibleLimit && (
+              <div className="p-3 flex justify-center border-b border-[var(--border)]">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((n) => n + FILE_LIST_PAGE_SIZE)}
+                  className="btn btn-sm text-xs w-full"
+                >
+                  Show more ({filteredAndSorted.length - visibleLimit} remaining)
+                </button>
+              </div>
+            )}
+          </>
         ) : loading || (selectedSection === "projects" && !selectedProject) ? (
           <div aria-label="Loading files" role="status">
             {[0, 1, 2, 3].map((i) => (

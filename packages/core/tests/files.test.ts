@@ -423,6 +423,31 @@ describe("File Operations", () => {
       ).run("/tmp/__ct_check__.md", "check", "local", "not-a-valid-class")
     ).toThrow();
   });
+
+  test("listFiles with include_content=false omits content and returns exact UTF-8 content_bytes", async () => {
+    const body = "Multi-byte body 🚀 café — hello world";
+    const created = await createFile({
+      title: "Metadata Only Entry",
+      content: body,
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir: testDir,
+    });
+
+    const full = listFiles({ dataDir: testDir, filters: { project_id: null } });
+    const fullRow = full.find((f) => f.id === created.id)!;
+    expect(fullRow.content).toBe(body);
+
+    const light = listFiles({
+      dataDir: testDir,
+      filters: { project_id: null, include_content: false },
+    });
+    const lightRow = light.find((f) => f.id === created.id)!;
+    expect(lightRow.content).toBeUndefined();
+    expect(lightRow.content_bytes).toBe(Buffer.byteLength(body, "utf-8"));
+    expect(lightRow.content_chars).toBe(Array.from(body).length);
+    expect(lightRow.title).toBe("Metadata Only Entry");
+  });
 });
 
 describe("Path Safety (assertPathInside)", () => {

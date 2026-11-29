@@ -19,6 +19,10 @@ export interface FileRecord {
   content_hash: string | null;
   /** Inline content for local/internal storage (migration 020). */
   content?: string | null;
+  /** Exact UTF-8 byte length of inline `content` when requested via metadata-only listing. */
+  content_bytes?: number | null;
+  /** Character count of inline `content` (metadata-only listing); used for the ASCII-vs-multibyte token heuristic. */
+  content_chars?: number | null;
   /** Global id `<localId>@<machineId>` (migration 013). */
   gid: string | null;
   created_at: string;
@@ -74,6 +78,8 @@ export interface FileFilters {
   project_path?: string;
   /** Exact path match filter. */
   path?: string;
+  /** Set false to omit full `content` column and return `content_bytes` instead (default true). */
+  include_content?: boolean;
 }
 
 export interface SearchFilters {

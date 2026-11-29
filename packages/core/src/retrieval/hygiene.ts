@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { basename, extname, join } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, extname, join, resolve } from "node:path";
 import { getDatabase } from "../db/index.js";
 import { EMBEDDING_MODEL_ID, type EmbedFn } from "../inference/embeddings.js";
 import type { ContentClass } from "../types.js";
@@ -23,6 +23,12 @@ export interface HygieneFileSummary {
   path: string;
   project_id: number | null;
   content_class: ContentClass | null;
+}
+
+export interface CheckedProjectInfo {
+  id: number;
+  name: string;
+  branch: string | null;
 }
 
 export interface DuplicatePair {
@@ -52,6 +58,7 @@ export interface StaleReference {
   referenced_path: string;
   project_id: number;
   project_name: string;
+  project_branch?: string | null;
   suggestions: string[];
   dismissed?: boolean;
 }
@@ -76,9 +83,40 @@ export interface HygieneReport {
     dismissed_count: number;
   };
   embedding_stats: EmbeddingStats;
+  checked_projects?: CheckedProjectInfo[];
+  stale_references_disclaimer?: string;
   duplicates: DuplicatePair[];
   dictionary_overlaps: DictionaryOverlap[];
   stale_references: StaleReference[];
+}
+
+const STALE_REFERENCES_DISCLAIMER =
+  "Stale references are checked against each project's currently checked-out working tree / active git branch, which may diverge from main or other branches.";
+
+function readGitBranch(projectRoot: string): string | null {
+  try {
+    const dotGit = join(projectRoot, ".git");
+    if (!existsSync(dotGit)) return null;
+    let gitDir = dotGit;
+    if (statSync(dotGit).isFile()) {
+      const ptr = readFileSync(dotGit, "utf8");
+      const m = /^gitdir:\s*(.+)$/im.exec(ptr);
+      if (!m) return null;
+      gitDir = resolve(projectRoot, m[1].trim());
+    }
+    const headPath = join(gitDir, "HEAD");
+    if (!existsSync(headPath)) return null;
+    const head = readFileSync(headPath, "utf8").trim();
+    if (head.startsWith("ref: refs/heads/")) {
+      return head.slice("ref: refs/heads/".length).trim() || null;
+    }
+    if (/^[0-9a-f]{7,40}$/i.test(head)) {
+      return `detached@${head.slice(0, 7)}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 const PATH_EXT_RE =
@@ -420,7 +458,7 @@ export async function analyzeKnowledgeHygiene(
           }
         }
       } catch {}
-      return { ...p, topDirs };
+      return { ...p, topDirs, branch: readGitBranch(p.path) };
     });
 
   if (liveProjects.length > 0) {
@@ -488,6 +526,7 @@ export async function analyzeKnowledgeHygiene(
               referenced_path: rel,
               project_id: matchingProjects[0].id,
               project_name: matchingProjects[0].name,
+              ...(matchingProjects[0].branch ? { project_branch: matchingProjects[0].branch } : {}),
               suggestions,
               ...(isDismissed ? { dismissed: true } : {}),
             });
@@ -508,6 +547,12 @@ export async function analyzeKnowledgeHygiene(
       dismissed_count: dismissedCount,
     },
     embedding_stats: embeddingStats,
+    checked_projects: liveProjects.map((p) => ({
+      id: p.id,
+      name: p.name,
+      branch: p.branch,
+    })),
+    stale_references_disclaimer: STALE_REFERENCES_DISCLAIMER,
     duplicates: duplicates.slice(0, limit),
     dictionary_overlaps: dictionaryOverlaps.slice(0, limit),
     stale_references: staleReferences.slice(0, limit),

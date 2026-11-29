@@ -1,5 +1,21 @@
 # Changelog
 
+## 7.4.3 (2026-11-29)
+
+### Changed
+
+- **SQLite pragmas & throttled request init.** Configured `synchronous = NORMAL`, `cache_size = -32000` (32 MB cache), and `temp_store = MEMORY`; skipped redundant steady-state data-dir re-resolution in `ensureDbInitialized()` and throttled `recordClientConnected()` heartbeats to once per minute.
+- **Metadata-only `/api/files` & fast project `/api/folders`.** Added `include_content: false` in `listFiles` returning SQLite-side `content_bytes` and `content_chars` (preserving exact ASCII/multi-byte token estimation without transferring full bodies into JS), added `FOLDER_SCAN_SKIP_DIRS`, and derived registered project folders directly from indexed SQLite paths matching the same skip rules.
+- **Two-stage hybrid vector search & route fingerprint caches.** Split `hybridSearch` vector scoring from selective chunk/file hydration, added a 64-entry LRU cache for default ONNX query embeddings, and added short-TTL fingerprint caches for `/api/graph` (20s) and `/api/hygiene` (15s) keyed on files, tags, projects, embeddings, and dismissals.
+- **Lighter frontend & Docker runner image.** Consolidated duplicate `/api/conflicts` polling with tab-visibility pausing, throttled WebSocket file-watcher refreshes (`350ms`), lazy-loaded home dialogs (`next/dynamic`, kept mounted after first open) and plain-text export (`unified`/`remark-*`), added 150-row incremental windowing to `FileList`, removed 8 unused `@tiptap/*` packages from `apps/web` and `packages/cli`, and stripped non-Linux `onnxruntime-node` binaries (`darwin`/`win32`) plus browser-only `onnxruntime-web/dist` assets from the Docker runner image.
+
+## 7.4.2 (2026-11-29)
+
+### Added
+
+- **Knowledge Graph richer explicit links & semantic similarity edges (`/api/graph`, `/graph`).** Expanded explicit `link` detection to parse markdown links `[text](path)`, wiki-links `[[title]]`, explicit file ID references (`#id`, `file #id`, `file_id:id`), and inline-backtick repo path mentions (supporting cross-scope KB ↔ project edges in **All vault** view while stripping fenced code blocks and falling back to `files.content` when `fts_index` has no row). Added `kind: "semantic"` edges computed from per-file mean `file_chunks` Float32 embeddings (cosine `>= 0.55`) with an automatic TF-IDF keyword-similarity fallback (`>= 0.22`) for unembedded files, plus a **Semantic** toggle, dotted green edge styling, and a **Semantically Related** section in the node inspector.
+- **Knowledge Hygiene active-branch staleness disclaimer & branch detection.** Added `.git/HEAD` branch resolution (`checked_projects`, `project_branch`, and `stale_references_disclaimer`) to `HygieneReport`, documented the active-branch caveat in `admin_overview(mode="hygiene")` and copied agent prompts, and displayed an explicit branch disclaimer banner and branch badges on the **Stale References** tab in `/hygiene`.
+
 ## 7.4.1 (2026-11-29)
 
 ### Fixed

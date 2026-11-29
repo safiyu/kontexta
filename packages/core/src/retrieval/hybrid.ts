@@ -44,6 +44,26 @@ export interface HybridSearchResult {
   embedded_chunks: number;
 }
 
+const QUERY_EMBED_CACHE_MAX = 64;
+const queryEmbedCache = new Map<string, Float32Array>();
+
+function getCachedQueryEmbed(key: string): Float32Array | null {
+  const hit = queryEmbedCache.get(key);
+  if (!hit) return null;
+  queryEmbedCache.delete(key);
+  queryEmbedCache.set(key, hit);
+  return hit;
+}
+
+function setCachedQueryEmbed(key: string, vec: Float32Array): void {
+  if (queryEmbedCache.has(key)) queryEmbedCache.delete(key);
+  else if (queryEmbedCache.size >= QUERY_EMBED_CACHE_MAX) {
+    const oldest = queryEmbedCache.keys().next().value;
+    if (oldest !== undefined) queryEmbedCache.delete(oldest);
+  }
+  queryEmbedCache.set(key, vec);
+}
+
 function normalizeUnit(vec: number[]): Float32Array {
   let normSq = 0;
   for (let i = 0; i < vec.length; i++) normSq += vec[i] * vec[i];
@@ -243,13 +263,21 @@ export async function hybridSearch(
 
   let queryVec: Float32Array | null = null;
   if (hasAnyEmbeddings(modelId)) {
-    try {
-      const qOut = await embedFn([filters.query]);
-      if (qOut && qOut[0] && qOut[0].length > 0) {
-        queryVec = normalizeUnit(qOut[0]);
+    const cacheKey = `${modelId}\0${filters.query}`;
+    const canCacheQuery = !filters.embedFn;
+    if (canCacheQuery) {
+      queryVec = getCachedQueryEmbed(cacheKey);
+    }
+    if (!queryVec) {
+      try {
+        const qOut = await embedFn([filters.query]);
+        if (qOut && qOut[0] && qOut[0].length > 0) {
+          queryVec = normalizeUnit(qOut[0]);
+          if (canCacheQuery) setCachedQueryEmbed(cacheKey, queryVec);
+        }
+      } catch {
+        queryVec = null;
       }
-    } catch {
-      queryVec = null;
     }
   }
 
@@ -290,29 +318,63 @@ export async function hybridSearch(
   const minVecScore = filters.min_vector_score ?? 0.25;
 
   if (queryVec) {
-    const chunkRows = db
+    // Stage 1: score only chunk IDs + embedding blobs without transferring chunk text/metadata
+    const scoreRows = db
       .prepare(
-        `SELECT
-           c.id AS chunk_id, c.file_id, c.chunk_index, c.heading, c.heading_path,
-           c.line_start, c.line_end, c.content AS chunk_content, c.est_tokens,
-           c.embedding, c.embedding_model,
-           f.path, f.title, f.project_id, f.storage_type, f.content_class,
-           f.source_path, f.content_hash, f.gid, f.created_at, f.updated_at
+        `SELECT c.id AS chunk_id, c.file_id, c.embedding
          FROM file_chunks c
          JOIN files f ON f.id = c.file_id
          WHERE c.embedding IS NOT NULL
            AND (c.embedding_model IS NULL OR c.embedding_model = ?)
            ${clause}`
       )
-      .all(modelId, ...params) as ChunkRow[];
+      .all(modelId, ...params) as Array<{ chunk_id: number; file_id: number; embedding: Buffer | null }>;
 
-    for (const r of chunkRows) {
+    const bestMetaByFile = new Map<number, { chunk_id: number; score: number }>();
+    for (const r of scoreRows) {
       if (!r.embedding) continue;
       const vec = decodeVector(r.embedding);
       if (vec.length !== queryVec.length) continue;
       const sim = dotProduct(queryVec, vec);
-      const prev = bestChunkByFile.get(r.file_id);
-      if (!prev || sim > (prev.score ?? -Infinity)) {
+      const prev = bestMetaByFile.get(r.file_id);
+      if (!prev || sim > prev.score) {
+        bestMetaByFile.set(r.file_id, { chunk_id: r.chunk_id, score: sim });
+      }
+    }
+
+    // Stage 2: hydrate text & file metadata only for top-K vector winners and BM25 hits
+    const topVecWinners = Array.from(bestMetaByFile.entries())
+      .filter(([, meta]) => meta.score >= minVecScore)
+      .sort((a, b) => b[1].score - a[1].score || a[0] - b[0])
+      .slice(0, poolLimit);
+
+    const hydrateChunkIds = new Set<number>();
+    for (const [, meta] of topVecWinners) {
+      hydrateChunkIds.add(meta.chunk_id);
+    }
+    for (const hit of bm25Hits) {
+      const meta = bestMetaByFile.get(hit.id);
+      if (meta) hydrateChunkIds.add(meta.chunk_id);
+    }
+
+    if (hydrateChunkIds.size > 0) {
+      const idsArr = Array.from(hydrateChunkIds);
+      const chunkRows = db
+        .prepare(
+          `SELECT
+             c.id AS chunk_id, c.file_id, c.chunk_index, c.heading, c.heading_path,
+             c.line_start, c.line_end, c.content AS chunk_content, c.est_tokens,
+             c.embedding_model,
+             f.path, f.title, f.project_id, f.storage_type, f.content_class,
+             f.source_path, f.content_hash, f.gid, f.created_at, f.updated_at
+           FROM file_chunks c
+           JOIN files f ON f.id = c.file_id
+           WHERE c.id IN (${idsArr.map(() => "?").join(",")})`
+        )
+        .all(...idsArr) as Array<Omit<ChunkRow, "embedding">>;
+
+      for (const r of chunkRows) {
+        const sim = bestMetaByFile.get(r.file_id)?.score;
         bestChunkByFile.set(r.file_id, {
           chunk_id: r.chunk_id,
           chunk_index: r.chunk_index,
@@ -324,7 +386,7 @@ export async function hybridSearch(
           est_tokens: r.est_tokens,
           score: sim,
         });
-        vectorHitRows.set(r.file_id, r);
+        vectorHitRows.set(r.file_id, { ...r, embedding: null });
       }
     }
   }

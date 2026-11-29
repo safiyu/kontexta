@@ -331,4 +331,26 @@ describe("retrieval/hygiene", () => {
       })
     ).rejects.toThrow(/Knowledge Base files/i);
   });
+
+  it("reports active git branch and staleness disclaimer for checked project repos", async () => {
+    mkdirSync(join(repoDir, ".git"), { recursive: true });
+    writeFileSync(join(repoDir, ".git", "HEAD"), "ref: refs/heads/feature/demo\n");
+    const proj = registerProject("branch-repo", repoDir);
+
+    await createFile({
+      title: "Branch Ref Doc",
+      content: "Missing file `src/branched-file.ts` in repo.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const report = await analyzeKnowledgeHygiene({ project_id: proj.id });
+    expect(report.stale_references_disclaimer).toMatch(/active git branch/i);
+    expect(report.checked_projects).toEqual([
+      { id: proj.id, name: "branch-repo", branch: "feature/demo" },
+    ]);
+    expect(report.stale_references).toHaveLength(1);
+    expect(report.stale_references[0].project_branch).toBe("feature/demo");
+  });
 });

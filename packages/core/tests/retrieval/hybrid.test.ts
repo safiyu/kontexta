@@ -180,4 +180,33 @@ describe("retrieval/hybrid", () => {
     expect(res.matches.map((m) => m.id)).toEqual([note.id]);
     expect(res.matches.map((m) => m.id)).not.toContain(j.id);
   });
+
+  it("hydrates best_chunk and vector_score via two-stage vector scan", async () => {
+    const multiSection = await createFile({
+      title: "Service Guide",
+      content: [
+        "# Intro",
+        "Postgres setup overview.",
+        "",
+        "## OAuth Tokens",
+        "Rotate JWT credentials every 15 minutes.",
+      ].join("\n"),
+      destination: "knowledge",
+      folder: "knowledge/dictionary",
+      dataDir,
+    });
+
+    const res = await hybridSearch({
+      query: "authentication",
+      embedFn: fakeEmbed,
+      min_vector_score: 0.5,
+    });
+
+    const match = res.matches.find((m) => m.id === multiSection.id);
+    expect(match).toBeTruthy();
+    expect(match!.vector_score).toBeGreaterThanOrEqual(0.5);
+    expect(match!.best_chunk?.heading).toBe("OAuth Tokens");
+    expect(match!.best_chunk?.content).toContain("Rotate JWT credentials");
+    expect(match!.best_chunk?.line_start).toBeGreaterThan(1);
+  });
 });

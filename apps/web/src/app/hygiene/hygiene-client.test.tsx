@@ -163,8 +163,10 @@ describe("HygieneClient", () => {
       );
     });
 
-    // Switch to Stale References and use 1-click suggestion Replace
+    // Switch to Stale References and verify active-branch disclaimer + 1-click suggestion Replace
     fireEvent.click(screen.getByRole("button", { name: /Stale References/i }));
+    expect(screen.getByRole("note")).toBeTruthy();
+    expect(screen.getByText(/currently checked-out working tree/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Replace → src\/new\.ts/i }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(

@@ -3,45 +3,50 @@ import os from "node:os";
 
 export let DATA_DIR = getDataDir();
 
+const CLIENT_HEARTBEAT_TTL_MS = 60_000;
+let initializedDataDir: string | null = null;
+let lastEnvDataDir: string | undefined = undefined;
+let lastClientHeartbeatAt = 0;
+let lastClientHeartbeatDir: string | null = null;
+
 export function ensureDbInitialized() {
-  // Force a fresh resolution on every call so this binding never drifts
-  // from kxta-core's own (test-resettable) resolution.
-  //
-  // getDataDir() caches its result in-process and only re-resolves after
-  // resetDataDirCache() is called: by design, so a single process doesn't
-  // re-read env vars/the cache file on every call. That's harmless in
-  // production (the env never changes mid-process) but broke test
-  // isolation two ways at once: (1) DATA_DIR used to be a plain constant
-  // evaluated once at module-import time: before any test's beforeEach
-  // could set KONTEXTA_DATA_DIR: so it permanently cached whatever
-  // directory existed at that first import; (2) even after making DATA_DIR
-  // a `let` reassigned here, calling getDataDir() again is a no-op while
-  // its own cache is still populated, so it kept returning the same stale
-  // value regardless of how many times this function re-ran. Resetting the
-  // cache immediately before resolving closes both gaps: whichever route
-  // handler happens to run first in a shared test process (this app's own
-  // test suite runs every file in a single forked process) gets the
-  // current KONTEXTA_DATA_DIR instead of silently writing real files into
-  // the production knowledge base.
-  //
-  // Every route calls ensureDbInitialized() before touching DATA_DIR, and
-  // ES module imports are live bindings, so reassigning it here is visible
-  // to every importer without changing them.
-  resetDataDirCache();
-  DATA_DIR = getDataDir();
-  ensureDataDir();
+  const isTestEnv = Boolean(process.env.VITEST) || process.env.NODE_ENV === "test";
+  const currentEnvDataDir = process.env.KONTEXTA_DATA_DIR;
+
+  // In test suites, multiple tests share a worker process and mutate
+  // KONTEXTA_DATA_DIR across tests; in production, resolve and ensure the
+  // directory only once (or if KONTEXTA_DATA_DIR changes).
+  if (
+    isTestEnv ||
+    initializedDataDir === null ||
+    currentEnvDataDir !== lastEnvDataDir
+  ) {
+    resetDataDirCache();
+    DATA_DIR = getDataDir();
+    ensureDataDir();
+    initializedDataDir = DATA_DIR;
+    lastEnvDataDir = currentEnvDataDir;
+  }
 
   if (!globalThis.__kontextaDb) {
     getDatabase(); // Auto-initializes using core's unified path resolution
   }
 
-  // Register this machine in the clients registry (Phase 2 identity).
-  // Idempotent upsert keyed on machine_id; non-fatal — the dashboard must
-  // boot even if the registry write fails (e.g. mid-migration).
-  try {
-    recordClientConnected(os.hostname());
-  } catch (e) {
-    console.warn("[identity] recordClientConnected failed:", e);
+  // Register/heartbeat this machine in clients at most once per minute in
+  // steady state so read-only GET requests do not perform a SQLite write each time.
+  const now = Date.now();
+  if (
+    isTestEnv ||
+    lastClientHeartbeatDir !== DATA_DIR ||
+    now - lastClientHeartbeatAt >= CLIENT_HEARTBEAT_TTL_MS
+  ) {
+    try {
+      recordClientConnected(os.hostname());
+      lastClientHeartbeatAt = now;
+      lastClientHeartbeatDir = DATA_DIR;
+    } catch (e) {
+      console.warn("[identity] recordClientConnected failed:", e);
+    }
   }
 
   ensureHooksStaged();

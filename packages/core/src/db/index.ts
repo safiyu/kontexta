@@ -69,6 +69,9 @@ export function createDatabase(dbPath: string): Database.Database {
   db.pragma("journal_mode = WAL");
   db.pragma("busy_timeout = 5000");
   db.pragma("foreign_keys = ON");
+  db.pragma("synchronous = NORMAL");
+  db.pragma("cache_size = -32000"); // 32 MB page cache
+  db.pragma("temp_store = MEMORY");
 
   runMigrations();
 

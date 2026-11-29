@@ -60,7 +60,10 @@ export function TopBar({
     };
 
     void fetchUnresolved();
-    const interval = setInterval(fetchUnresolved, 15_000);
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void fetchUnresolved();
+    }, 15_000);
     const handleChanged = () => { void fetchUnresolved(); };
     window.addEventListener("kontexta:conflicts-changed", handleChanged);
 

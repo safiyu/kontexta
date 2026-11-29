@@ -85,6 +85,12 @@ export function listProjectFolders(projectPath: string, opts?: { dataDir?: strin
   return Array.from(folders).sort();
 }
 
+export const FOLDER_SCAN_SKIP_DIRS = new Set([
+  "node_modules", ".git", ".worktrees", "worktrees", "vendor",
+  ".next", ".nuxt", ".cache", ".venv", ".tox", ".gradle", ".idea",
+  "dist", "build", "out", "target",
+]);
+
 /**
  * List all folders in a project that contain at least one .md or .mmd file.
  * Returns only non-empty folders (useful for publish UI).
@@ -95,7 +101,7 @@ export function listProjectFoldersWithFiles(projectPath: string, opts?: { dataDi
   function scan(dir: string, currentRel: string) {
     const entries = readdirSync(dir);
     for (const entry of entries) {
-      if (entry.startsWith(".") || entry === "node_modules") continue;
+      if (entry.startsWith(".") || FOLDER_SCAN_SKIP_DIRS.has(entry)) continue;
 
       const fullPath = join(dir, entry);
       const relPath = currentRel ? join(currentRel, entry) : entry;
@@ -732,7 +738,13 @@ export function listFiles(opts: ListFilesOptions): FileRecord[] {
   const db = getDatabase();
   const { filters } = opts;
 
-  let sql = "SELECT * FROM files WHERE 1=1";
+  let sql =
+    filters?.include_content === false
+      ? `SELECT id, path, title, project_id, storage_type, content_class, source_path, content_hash, gid, created_at, updated_at,
+                CASE WHEN content IS NOT NULL THEN LENGTH(CAST(content AS BLOB)) ELSE NULL END AS content_bytes,
+                CASE WHEN content IS NOT NULL THEN LENGTH(content) ELSE NULL END AS content_chars
+         FROM files WHERE 1=1`
+      : "SELECT * FROM files WHERE 1=1";
   const params: any[] = [];
 
   if (filters) {

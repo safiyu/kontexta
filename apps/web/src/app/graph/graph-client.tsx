@@ -78,6 +78,7 @@ export function GraphClient() {
   const [classFilter, setClassFilter] = useState<string>("all");
   const [tagFilter, setTagFilter] = useState<string>("");
   const [showTagEdges, setShowTagEdges] = useState(true);
+  const [showSemanticEdges, setShowSemanticEdges] = useState(true);
   const [hideOrphans, setHideOrphans] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
@@ -179,26 +180,34 @@ export function GraphClient() {
 
   const baseNodeIds = useMemo(() => new Set(baseNodes.map((n) => n.id)), [baseNodes]);
 
+  const isEdgeVisibleKind = useCallback(
+    (e: GraphEdge) =>
+      e.kind === "link" ||
+      (e.kind === "tag" && showTagEdges) ||
+      (e.kind === "semantic" && showSemanticEdges),
+    [showTagEdges, showSemanticEdges]
+  );
+
   const baseEdges = useMemo(
     () =>
       edges.filter(
         (e) =>
-          (showTagEdges || e.kind === "link") &&
+          isEdgeVisibleKind(e) &&
           baseNodeIds.has(e.source) &&
           baseNodeIds.has(e.target)
       ),
-    [edges, showTagEdges, baseNodeIds]
+    [edges, isEdgeVisibleKind, baseNodeIds]
   );
 
   const fullDegreeMap = useMemo(() => {
     const map = new Map<number, number>();
     for (const e of edges) {
-      if (!showTagEdges && e.kind !== "link") continue;
+      if (!isEdgeVisibleKind(e)) continue;
       map.set(e.source, (map.get(e.source) ?? 0) + 1);
       map.set(e.target, (map.get(e.target) ?? 0) + 1);
     }
     return map;
-  }, [edges, showTagEdges]);
+  }, [edges, isEdgeVisibleKind]);
 
   const orphanCount = useMemo(
     () => baseNodes.filter((n) => (fullDegreeMap.get(n.id) ?? 0) === 0).length,
@@ -324,11 +333,17 @@ export function GraphClient() {
   );
 
   const selectedConnections = useMemo(() => {
-    if (!selectedNode) return { backlinks: [], tagLinks: [] };
+    if (!selectedNode) return { backlinks: [], semanticLinks: [], tagLinks: [] };
     const byId = new Map(visibleNodes.map((n) => [n.id, n]));
     const backlinks: Array<{ node: GraphNode; weight: number }> = [];
+    const semanticLinks: Array<{
+      node: GraphNode;
+      similarity: number;
+      method?: "embedding" | "tfidf";
+    }> = [];
     const tagLinks: Array<{ node: GraphNode; sharedTags?: string[] }> = [];
     const seenLink = new Set<number>();
+    const seenSemantic = new Set<number>();
     const seenTag = new Set<number>();
     for (const e of visibleEdges) {
       const otherId =
@@ -341,12 +356,22 @@ export function GraphClient() {
           seenLink.add(otherId);
           backlinks.push({ node: other, weight: e.weight });
         }
+      } else if (e.kind === "semantic") {
+        if (!seenSemantic.has(otherId)) {
+          seenSemantic.add(otherId);
+          semanticLinks.push({
+            node: other,
+            similarity: e.similarity ?? e.weight,
+            method: e.method,
+          });
+        }
       } else if (!seenTag.has(otherId)) {
         seenTag.add(otherId);
         tagLinks.push({ node: other, sharedTags: e.sharedTags });
       }
     }
-    return { backlinks, tagLinks };
+    semanticLinks.sort((a, b) => b.similarity - a.similarity || a.node.id - b.node.id);
+    return { backlinks, semanticLinks, tagLinks };
   }, [selectedNode, visibleNodes, visibleEdges]);
 
   // Lazy-load snippet preview for selected node
@@ -596,6 +621,16 @@ export function GraphClient() {
 
           <button
             type="button"
+            onClick={() => setShowSemanticEdges((v) => !v)}
+            aria-pressed={showSemanticEdges}
+            className={`btn btn-sm text-xs ${showSemanticEdges ? "border-emerald-500/60 text-emerald-400" : ""}`}
+            title="Show semantic similarity edges (embeddings or keyword similarity)"
+          >
+            Semantic
+          </button>
+
+          <button
+            type="button"
             onClick={() => setHideOrphans((v) => !v)}
             aria-pressed={hideOrphans}
             className={`btn btn-sm text-xs inline-flex items-center gap-1 ${hideOrphans ? "border-[var(--accent)] text-[var(--accent)]" : ""}`}
@@ -817,25 +852,47 @@ export function GraphClient() {
                     activeFocusId != null &&
                     (e.source === activeFocusId || e.target === activeFocusId);
                   const dimmed = activeFocusId != null && !isConnectedToFocus;
-                  const d = edgeCurvePath(pa, pb, rTarget, e.kind === "link");
+                  const d = edgeCurvePath(pa, pb, rTarget, e.kind !== "tag");
                   if (!d) return null;
+
+                  const strokeColor =
+                    e.kind === "link"
+                      ? "#f59e0b"
+                      : e.kind === "semantic"
+                        ? "#10b981"
+                        : "#64748b";
+                  const strokeWidth =
+                    e.kind === "semantic"
+                      ? isConnectedToFocus
+                        ? 2
+                        : 1.3
+                      : isConnectedToFocus
+                        ? e.kind === "link"
+                          ? 2.4
+                          : 1.8
+                        : e.kind === "link"
+                          ? 1.7
+                          : Math.min(1.5, 0.7 + e.weight * 0.25);
+                  const strokeOpacity = dimmed
+                    ? 0.08
+                    : isConnectedToFocus
+                      ? 0.95
+                      : e.kind === "link"
+                        ? 0.65
+                        : e.kind === "semantic"
+                          ? Math.max(0.28, Math.min(0.68, (e.similarity ?? e.weight ?? 0.5) * 0.75))
+                          : 0.3;
 
                   return (
                     <path
                       key={`${e.kind}-${e.source}-${e.target}-${i}`}
                       d={d}
                       fill="none"
-                      stroke={e.kind === "link" ? "#f59e0b" : "#64748b"}
-                      strokeWidth={
-                        isConnectedToFocus
-                          ? e.kind === "link"
-                            ? 2.4
-                            : 1.8
-                          : e.kind === "link"
-                            ? 1.7
-                            : Math.min(1.5, 0.7 + e.weight * 0.25)
+                      stroke={strokeColor}
+                      strokeWidth={strokeWidth}
+                      strokeDasharray={
+                        e.kind === "tag" ? "4 3" : e.kind === "semantic" ? "2 3" : undefined
                       }
-                      strokeDasharray={e.kind === "tag" ? "4 3" : undefined}
                       markerEnd={
                         e.kind === "link"
                           ? isConnectedToFocus
@@ -843,15 +900,7 @@ export function GraphClient() {
                             : "url(#kg-arrow)"
                           : undefined
                       }
-                      opacity={
-                        dimmed
-                          ? 0.08
-                          : isConnectedToFocus
-                            ? 0.95
-                            : e.kind === "link"
-                              ? 0.65
-                              : 0.3
-                      }
+                      opacity={strokeOpacity}
                     />
                   );
                 })}
@@ -974,7 +1023,7 @@ export function GraphClient() {
               );
             })}
             <span className="text-[var(--text-secondary)] pl-1">
-              · Arrow = Backlink · Dashed = Shared Tag
+              · Arrow = Link · Dashed = Shared Tag · Dotted = Semantic
             </span>
           </div>
 
@@ -1161,6 +1210,35 @@ export function GraphClient() {
                         <div className="text-xs font-medium truncate">{node.title}</div>
                         <div className="text-[10px] text-[var(--text-secondary)]">
                           #{node.id} · backlink
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                  Semantically Related ({selectedConnections.semanticLinks.length})
+                </div>
+                {selectedConnections.semanticLinks.length === 0 ? (
+                  <p className="text-xs text-[var(--text-secondary)] italic">No semantic links.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {selectedConnections.semanticLinks.map(({ node, similarity, method }) => (
+                      <button
+                        key={`semantic-${node.id}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedId(node.id);
+                          centerOnNode(node.id);
+                        }}
+                        className="w-full text-left px-2.5 py-2 rounded-md border border-[var(--border)] hover:bg-[var(--accent-soft)] transition-colors"
+                      >
+                        <div className="text-xs font-medium truncate">{node.title}</div>
+                        <div className="text-[10px] text-[var(--text-secondary)]">
+                          #{node.id} · {Math.round(similarity * 100)}% match ·{" "}
+                          {method === "embedding" ? "AI" : "keywords"}
                         </div>
                       </button>
                     ))}
