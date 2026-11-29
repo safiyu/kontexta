@@ -285,20 +285,11 @@ export async function analyzeKnowledgeHygiene(
   const dismissedSet = getDismissedKeySet();
   let dismissedCount = 0;
 
-  // 1. Load files in scope
-  let fileSql = "SELECT id, title, path, project_id, content_class, content FROM files WHERE 1=1";
-  const fileParams: any[] = [];
-  if (opts.project_id !== undefined) {
-    if (opts.project_id === null) {
-      fileSql += " AND project_id IS NULL";
-    } else {
-      fileSql += " AND project_id = ?";
-      fileParams.push(opts.project_id);
-    }
-  }
-  fileSql += " ORDER BY updated_at DESC, id DESC";
+  // 1. Load Knowledge Base files only (physical project files belong to repositories and are not hygiene targets)
+  const fileSql =
+    "SELECT id, title, path, project_id, content_class, content FROM files WHERE project_id IS NULL ORDER BY updated_at DESC, id DESC";
 
-  const rawFiles = db.prepare(fileSql).all(...fileParams) as Array<{
+  const rawFiles = db.prepare(fileSql).all() as Array<{
     id: number;
     title: string;
     path: string;
@@ -410,9 +401,13 @@ export async function analyzeKnowledgeHygiene(
 
   // 3. Stale project-file references inside KB docs
   const staleReferences: StaleReference[] = [];
-  const projects = db
-    .prepare("SELECT id, name, path FROM projects WHERE path IS NOT NULL")
-    .all() as Array<{ id: number; name: string; path: string }>;
+  const projects = (
+    typeof opts.project_id === "number"
+      ? db
+          .prepare("SELECT id, name, path FROM projects WHERE path IS NOT NULL AND id = ?")
+          .all(opts.project_id)
+      : db.prepare("SELECT id, name, path FROM projects WHERE path IS NOT NULL").all()
+  ) as Array<{ id: number; name: string; path: string }>;
 
   const liveProjects = projects
     .filter((p) => existsSync(p.path))

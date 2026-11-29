@@ -55,4 +55,42 @@ describe("graph-layout", () => {
     expect(d.startsWith("M ")).toBe(true);
     expect(d).toContain(" Q ");
   });
+
+  it("keeps dense 150-node ~1000-edge force layout finite, bounded, and cleanly framed", () => {
+    const denseNodes: GraphNode[] = Array.from({ length: 150 }, (_, i) => ({
+      id: i + 1,
+      title: `Node ${i + 1}`,
+      path: `/kb/notes/node-${i + 1}.md`,
+      project_id: null,
+      storage_type: "local",
+      content_class: i % 3 === 0 ? "dictionary" : "note",
+      tags: ["shared"],
+    }));
+
+    const denseEdges: GraphEdge[] = [];
+    for (let i = 1; i <= 150; i++) {
+      for (let step = 1; step <= 7; step++) {
+        const target = ((i + step * 7 - 1) % 150) + 1;
+        if (target !== i) {
+          denseEdges.push({ source: i, target, kind: "link", weight: 2 });
+        }
+      }
+    }
+    expect(denseEdges.length).toBeGreaterThan(950);
+
+    const pos = computeGraphLayout(denseNodes, denseEdges, "force");
+    expect(pos.size).toBe(150);
+    for (const p of pos.values()) {
+      expect(Number.isFinite(p.x)).toBe(true);
+      expect(Number.isFinite(p.y)).toBe(true);
+      expect(Math.abs(p.x)).toBeLessThan(10000);
+      expect(Math.abs(p.y)).toBeLessThan(10000);
+    }
+
+    const fit = computeFitTransform(pos, 1280, 720);
+    expect(fit.zoom).toBeGreaterThanOrEqual(0.08);
+    expect(fit.zoom).toBeLessThanOrEqual(1.65);
+    expect(Number.isFinite(fit.pan.x)).toBe(true);
+    expect(Number.isFinite(fit.pan.y)).toBe(true);
+  });
 });

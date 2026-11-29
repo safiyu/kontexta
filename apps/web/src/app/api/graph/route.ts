@@ -4,6 +4,28 @@ import { getDatabase, getTagsForFiles, type FileRecord } from "kxta-core";
 import { ensureDbInitialized } from "@/lib/db-init";
 import { isJournalFile } from "@/lib/kb-layout";
 
+const GENERIC_BACKLINK_TERMS = new Set([
+  "readme",
+  "readme.make",
+  "index",
+  "changelog",
+  "license",
+  "contributing",
+  "todo",
+  "notes",
+  "summary",
+  "overview",
+  "guide",
+  "docs",
+  "config",
+  "progress",
+  "package",
+  "makefile",
+  "agents",
+  "claude",
+  "gemini",
+]);
+
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -35,6 +57,12 @@ export async function GET(req: NextRequest) {
     params.push(Number(projectParam));
   }
 
+  // Exclude git worktree mirrors even if previously indexed in DB
+  sql += ` AND path NOT LIKE '%/.worktrees/%'
+    AND path NOT LIKE '%\\.worktrees\\%'
+    AND path NOT LIKE '%/worktrees/%'
+    AND path NOT LIKE '%\\worktrees\\%'`;
+
   if (!includeJournal) {
     sql += ` AND NOT (
       COALESCE(content_class, '') = 'journal'
@@ -49,7 +77,7 @@ export async function GET(req: NextRequest) {
     )`;
   }
 
-  sql += " ORDER BY updated_at DESC, id DESC LIMIT 150";
+  sql += " ORDER BY (project_id IS NULL) DESC, updated_at DESC, id DESC LIMIT 150";
 
   const rows = db.prepare(sql).all(...params) as Array<
     Pick<FileRecord, "id" | "title" | "path" | "project_id" | "storage_type" | "content_class" | "updated_at">
@@ -96,18 +124,28 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const sourceOutCounts = new Map<number, number>();
   for (const target of nodes) {
     const titleTerm = target.title.trim().toLowerCase();
     const base = target.path.split(/[\\/]/).pop() ?? "";
     const stemTerm = base.replace(/\.[^./]+$/, "").trim().toLowerCase();
     const probes: string[] = [];
-    if (titleTerm.length >= 3) probes.push(titleTerm);
-    if (stemTerm.length >= 3 && stemTerm !== titleTerm) probes.push(stemTerm);
+    if (titleTerm.length >= 4 && !GENERIC_BACKLINK_TERMS.has(titleTerm)) {
+      probes.push(titleTerm);
+    }
+    if (
+      stemTerm.length >= 4 &&
+      stemTerm !== titleTerm &&
+      !GENERIC_BACKLINK_TERMS.has(stemTerm)
+    ) {
+      probes.push(stemTerm);
+    }
     if (probes.length === 0) continue;
 
     let count = 0;
     for (const candidate of nodes) {
       if (candidate.id === target.id || candidate.project_id !== target.project_id) continue;
+      if ((sourceOutCounts.get(candidate.id) ?? 0) >= 6) continue;
       const body = contentById.get(candidate.id);
       if (!body) continue;
       if (!probes.some((p) => containsWholeTerm(body, p))) continue;
@@ -118,8 +156,9 @@ export async function GET(req: NextRequest) {
       if (!linkSeen.has(key)) {
         linkSeen.add(key);
         edges.push({ source: candidate.id, target: target.id, kind: "link", weight: 2 });
+        sourceOutCounts.set(candidate.id, (sourceOutCounts.get(candidate.id) ?? 0) + 1);
       }
-      if (++count >= 8) break;
+      if (++count >= 6) break;
     }
   }
 

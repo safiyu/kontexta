@@ -179,7 +179,9 @@ function computeForceLayout(
         const dy = pb.y - pa.y;
         const dist = Math.hypot(dx, dy) || 1;
         const targetLen = e.kind === "link" ? springLength : springLength * 1.15;
-        const f = (dist - targetLen) * springK * (e.kind === "link" ? 1.35 : 0.75);
+        const degScale = Math.sqrt(Math.max(deg.get(e.source) ?? 1, deg.get(e.target) ?? 1, 1));
+        const rawF = ((dist - targetLen) * springK * (e.kind === "link" ? 1.35 : 0.75)) / degScale;
+        const f = Math.max(-22, Math.min(22, rawF));
         const fx = (dx / dist) * f;
         const fy = (dy / dist) * f;
         va.x += fx;
@@ -188,13 +190,21 @@ function computeForceLayout(
         vb.y -= fy;
       }
 
+      const maxStep = Math.max(2, 28 * (1 - iter / 140));
       for (const n of connected) {
         const p = pos.get(n.id)!;
         const v = vel.get(n.id)!;
         v.x = (v.x - p.x * gravityK) * damping;
         v.y = (v.y - p.y * gravityK) * damping;
-        p.x += v.x;
-        p.y += v.y;
+        const speed = Math.hypot(v.x, v.y);
+        if (speed > maxStep) {
+          v.x = (v.x / speed) * maxStep;
+          v.y = (v.y / speed) * maxStep;
+        }
+        const nx = p.x + v.x;
+        const ny = p.y + v.y;
+        p.x = Number.isFinite(nx) ? nx : 0;
+        p.y = Number.isFinite(ny) ? ny : 0;
       }
     }
 
@@ -384,7 +394,7 @@ export function computeFitTransform(
 
   const availW = Math.max(80, w - padding * 2);
   const availH = Math.max(80, h - padding * 2);
-  const zoom = Math.max(0.25, Math.min(1.65, Number(Math.min(availW / spanW, availH / spanH).toFixed(3))));
+  const zoom = Math.max(0.08, Math.min(1.65, Number(Math.min(availW / spanW, availH / spanH).toFixed(3))));
 
   return {
     zoom,

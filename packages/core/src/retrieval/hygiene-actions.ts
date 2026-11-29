@@ -121,6 +121,12 @@ export async function resolveDuplicateFiles(
   const keepFile = readFile(opts.keepId);
   const removeFile = readFile(opts.removeId);
 
+  if (keepFile.project_id !== null || removeFile.project_id !== null) {
+    throw new Error(
+      "Knowledge Hygiene only resolves Knowledge Base files (not project repository files)"
+    );
+  }
+
   let updated = false;
   if (opts.mode === "merge") {
     const nextContent =

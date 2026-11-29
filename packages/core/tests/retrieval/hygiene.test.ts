@@ -280,4 +280,55 @@ describe("retrieval/hygiene", () => {
     const after = await analyzeKnowledgeHygiene({ include_dismissed: true });
     expect(after.summary.dismissed_count).toBe(0);
   });
+
+  it("ignores physical project repo files in duplicate/overlap analysis and rejects resolving project files", async () => {
+    const proj = registerProject("demo-repo", repoDir);
+
+    const kbDoc = await createFile({
+      title: "Repo Synced Architecture",
+      content: "Retry with exponential backoff across workers.",
+      destination: "knowledge",
+      folder: "knowledge/dictionary",
+      dataDir,
+    });
+
+    const repoCopy = join(repoDir, "src", "copied-arch.md");
+    writeFileSync(repoCopy, "Retry with exponential backoff across workers.\n");
+    // Index the physical project file
+    const { discoverFiles } = await import("../../src/metadata/index.js");
+    discoverFiles(proj.id, dataDir);
+
+    const { getDatabase } = await import("../../src/db/index.js");
+    const db = getDatabase();
+    const projectFileRow = db
+      .prepare("SELECT id FROM files WHERE path = ?")
+      .get(repoCopy) as { id: number };
+
+    const report = await analyzeKnowledgeHygiene({
+      backfill_embeddings: true,
+      embedFn: fakeEmbed,
+      duplicate_threshold: 0.9,
+      overlap_threshold: 0.8,
+    });
+
+    expect(
+      report.duplicates.some(
+        (d) => d.file_a.id === projectFileRow.id || d.file_b.id === projectFileRow.id
+      )
+    ).toBe(false);
+    expect(
+      report.dictionary_overlaps.some(
+        (o) => o.note.id === projectFileRow.id || o.dictionary.id === projectFileRow.id
+      )
+    ).toBe(false);
+
+    await expect(
+      resolveDuplicateFiles({
+        keepId: kbDoc.id,
+        removeId: projectFileRow.id,
+        mode: "keep",
+        dataDir,
+      })
+    ).rejects.toThrow(/Knowledge Base files/i);
+  });
 });

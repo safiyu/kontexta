@@ -73,7 +73,7 @@ export function GraphClient() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [scope, setScope] = useState<string>("all");
+  const [scope, setScope] = useState<string>("kb");
   const [includeJournal, setIncludeJournal] = useState(false);
   const [classFilter, setClassFilter] = useState<string>("all");
   const [tagFilter, setTagFilter] = useState<string>("");
@@ -401,7 +401,7 @@ export function GraphClient() {
         setZoom((z) => Math.min(3, Number((z + 0.15).toFixed(2))));
       } else if (e.key === "-") {
         e.preventDefault();
-        setZoom((z) => Math.max(0.2, Number((z - 0.15).toFixed(2))));
+        setZoom((z) => Math.max(0.08, Number((z - 0.15).toFixed(2))));
       } else if (e.key === "/") {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -445,7 +445,7 @@ export function GraphClient() {
       e.preventDefault();
       const { zoom: curZoom, pan: curPan } = cameraRef.current;
       const factor = e.deltaY > 0 ? 0.9 : 1.1;
-      const nextZoom = Math.min(3.0, Math.max(0.2, Number((curZoom * factor).toFixed(3))));
+      const nextZoom = Math.min(3.0, Math.max(0.08, Number((curZoom * factor).toFixed(3))));
       if (nextZoom === curZoom) return;
 
       const rect = svg.getBoundingClientRect();
@@ -1010,7 +1010,7 @@ export function GraphClient() {
             <div className="flex items-center border border-[var(--border)] rounded-md overflow-hidden bg-[var(--bg-secondary)]/90 backdrop-blur-md shadow-sm">
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.max(0.2, Number((z - 0.15).toFixed(2))))}
+                onClick={() => setZoom((z) => Math.max(0.08, Number((z - 0.15).toFixed(2))))}
                 className="p-1.5 hover:bg-[var(--bg-tertiary)]"
                 aria-label="Zoom out"
               >
