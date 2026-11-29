@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { ChevronRight, X } from "lucide-react";
+import { ArrowLeft, CalendarDays } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { AppRail } from "@/components/layout/app-rail";
 import type { CalendarEntity, CalendarEvent, Conflict } from "kxta-core";
 import { useEntities, useCalendarData } from "@/hooks/use-calendar";
 import {
@@ -141,27 +142,26 @@ export function CalendarClient() {
   const loading = entitiesLoading || dataLoading;
 
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-[var(--bg-secondary)] dark:bg-[var(--bg-primary)]">
-      <header className="sticky top-0 z-30 h-16 bg-[var(--bg-secondary)]/80 backdrop-blur-xl border-b border-[var(--border)] flex items-center px-6 gap-2">
-        <div className="flex items-center gap-1.5 cursor-pointer" onClick={() => router.push("/")}>
-          <span className="text-sm text-[var(--text-secondary)] hover:text-amber-accent transition-colors">Home</span>
-          <ChevronRight className="w-4 h-4 text-[var(--muted)] opacity-40" aria-hidden />
-          <span className="text-sm font-bold text-amber-accent">Calendar</span>
-        </div>
+    <div className="h-screen overflow-hidden flex flex-col bg-[var(--bg-primary)]">
+      <header className="sticky top-0 z-30 h-14 bg-[var(--bg-secondary)]/85 backdrop-blur-xl border-b border-[var(--border)] flex items-center px-4 sm:px-6 gap-3 shrink-0">
         <button
           type="button"
           onClick={() => router.push("/")}
-          className="btn btn-icon-md btn-outline ml-auto"
-          aria-label="Close calendar and return to home"
-          title="Close"
+          className="btn btn-sm btn-outline inline-flex items-center gap-1.5"
         >
-          <X className="w-4 h-4" aria-hidden />
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden />
+          Vault
         </button>
+        <div className="flex items-center gap-2 font-bold text-sm tracking-wide">
+          <CalendarDays className="w-4 h-4 text-[var(--accent)]" aria-hidden />
+          <span>Calendar</span>
+        </div>
       </header>
 
-      <div className="flex-1 p-3 lg:p-4 flex gap-3 overflow-hidden">
-        <main className="flex-1 min-w-0 floating-surface rounded-2xl shadow-2xl relative flex flex-col overflow-hidden">
-          <div className="absolute inset-0 border border-amber-accent/10 rounded-2xl pointer-events-none z-20" />
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <AppRail />
+        <div className="flex-1 p-3 lg:p-4 flex gap-3 overflow-hidden min-w-0">
+          <main className="flex-1 min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] relative flex flex-col overflow-hidden">
           <CalendarToolbar
             view={view}
             onViewChange={setView}
@@ -235,6 +235,7 @@ export function CalendarClient() {
             />
           </div>
         )}
+        </div>
       </div>
 
       {dialog && (

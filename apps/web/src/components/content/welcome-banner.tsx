@@ -1,7 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarDays, AlertTriangle, UserCircle, Sparkles, Clock, ArrowRight } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Brain,
+  CalendarDays,
+  Clock,
+  FilePlus2,
+  GitMerge,
+  Network,
+  Sparkles,
+  UserCircle,
+} from "lucide-react";
+import { ContentClassIcon } from "@/components/file-list/content-class-icon";
+import type { ContentClass } from "kxta-core";
 
 interface UpcomingEvent {
   id: number;
@@ -26,6 +40,21 @@ interface WelcomeResponse {
   conflicts: Conflict[];
 }
 
+export interface WelcomeRecentFile {
+  id: number;
+  title: string;
+  path: string;
+  content_class?: string | null;
+}
+
+export interface WelcomeBannerProps {
+  recentFiles?: WelcomeRecentFile[];
+  onSelectFile?: (id: number) => void;
+  onNewFile?: () => void;
+  onOpenProfile?: () => void;
+  unresolvedConflicts?: number;
+}
+
 function fmtLongDate(iso: string): string {
   const d = new Date(iso + "T00:00:00Z");
   return d.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
@@ -46,10 +75,35 @@ function greeting(): string {
   return "Good evening";
 }
 
-export function WelcomeBanner() {
+function shortPath(p: string): string {
+  const parts = p.replace(/\\/g, "/").split("/").filter(Boolean);
+  if (parts.length <= 2) return parts.join("/");
+  return parts.slice(-2).join("/");
+}
+
+export function WelcomeBanner({
+  recentFiles = [],
+  onSelectFile,
+  onNewFile,
+  onOpenProfile,
+  unresolvedConflicts = 0,
+}: WelcomeBannerProps) {
   const [data, setData] = useState<WelcomeResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  let router: ReturnType<typeof useRouter> | null = null;
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    router = useRouter();
+  } catch {}
+
+  const navigate = (href: string) => {
+    try {
+      if (router) router.push(href);
+      else if (typeof window !== "undefined") window.location.href = href;
+    } catch {}
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -99,19 +153,136 @@ export function WelcomeBanner() {
 
   return (
     <div className="h-full overflow-auto animate-fade-in bg-[var(--bg-primary)]">
-      <div className="max-w-3xl mx-auto px-6 py-10 space-y-8">
-        {/* Hero */}
-        <header className="flex items-start gap-5">
-          <div className="shrink-0 w-16 h-16 rounded-2xl bg-gradient-to-br from-[var(--accent-soft)] to-[var(--bg-secondary)] border border-[var(--border)] flex items-center justify-center">
-            <Sparkles className="w-8 h-8 text-[var(--accent)]" aria-hidden />
+      <div className="max-w-3xl mx-auto px-6 py-9 space-y-7">
+        {/* Hero + Quick Actions */}
+        <header className="space-y-4">
+          <div className="flex items-start gap-4">
+            <div className="shrink-0 w-14 h-14 rounded-2xl bg-gradient-to-br from-[var(--accent-soft)] to-[var(--bg-secondary)] border border-[var(--border)] flex items-center justify-center">
+              <Sparkles className="w-7 h-7 text-[var(--accent)]" aria-hidden />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                {greeting()}{data.profile.name ? <>, <span className="text-[var(--accent)]">{data.profile.name}</span></> : ""}.
+              </h1>
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">{fmtLongDate(data.today)}</p>
+            </div>
           </div>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-              {greeting()}{data.profile.name ? <>, <span className="text-[var(--accent)]">{data.profile.name}</span></> : ""}.
-            </h1>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">{fmtLongDate(data.today)}</p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onNewFile && (
+              <button
+                type="button"
+                onClick={onNewFile}
+                className="btn btn-sm btn-primary inline-flex items-center gap-1.5"
+              >
+                <FilePlus2 className="w-3.5 h-3.5" aria-hidden />
+                New File
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate("/graph")}
+              className="btn btn-sm btn-outline inline-flex items-center gap-1.5"
+            >
+              <Network className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden />
+              Open Graph
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/calendar")}
+              className="btn btn-sm btn-outline inline-flex items-center gap-1.5"
+            >
+              <CalendarDays className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden />
+              Open Calendar
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/hygiene")}
+              className="btn btn-sm btn-outline inline-flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden />
+              Knowledge Hygiene
+            </button>
           </div>
         </header>
+
+        {/* Vault Pulse */}
+        <section aria-label="Vault pulse" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <button
+            type="button"
+            onClick={() => navigate("/conflicts")}
+            className={`text-left rounded-xl border p-3.5 transition-all hover:border-[var(--border-strong)] ${
+              unresolvedConflicts > 0
+                ? "border-[var(--border-strong)] bg-[var(--accent-soft)]"
+                : "border-[var(--border)] bg-[var(--bg-secondary)]/50"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">Sync Conflicts</span>
+              <GitMerge className={`w-4 h-4 ${unresolvedConflicts > 0 ? "text-[var(--accent)]" : "text-[var(--text-tertiary)]"}`} aria-hidden />
+            </div>
+            <div className="mt-1.5 text-sm font-bold text-[var(--text-primary)]">
+              {unresolvedConflicts > 0 ? `${unresolvedConflicts} unresolved` : "All clear"}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate("/hygiene")}
+            className="text-left rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/50 p-3.5 transition-all hover:border-[var(--border-strong)]"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">Vault Hygiene</span>
+              <Sparkles className="w-4 h-4 text-[var(--accent)]" aria-hidden />
+            </div>
+            <div className="mt-1.5 text-sm font-bold text-[var(--text-primary)]">Review duplicates &amp; refs</div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate("/brain")}
+            className="text-left rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/50 p-3.5 transition-all hover:border-[var(--border-strong)]"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">Brain &amp; Sync</span>
+              <Brain className="w-4 h-4 text-[var(--accent)]" aria-hidden />
+            </div>
+            <div className="mt-1.5 text-sm font-bold text-[var(--text-primary)]">Manage relay &amp; devices</div>
+          </button>
+        </section>
+
+        {/* Continue Reading */}
+        {recentFiles.length > 0 && (
+          <section className="space-y-2.5">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              Continue Reading
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {recentFiles.slice(0, 6).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => onSelectFile?.(f.id)}
+                  className="text-left rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/50 hover:bg-[var(--accent-soft)] hover:border-[var(--border-strong)] px-3.5 py-2.5 flex items-center gap-3 transition-all group"
+                >
+                  <ContentClassIcon
+                    contentClass={(f.content_class as ContentClass | null) ?? null}
+                    className="w-4 h-4 text-[var(--accent)] shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)] truncate">
+                      {f.title}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-tertiary)] truncate font-mono">
+                      {shortPath(f.path)}
+                    </div>
+                  </div>
+                  <ArrowRight className="w-3.5 h-3.5 text-[var(--text-tertiary)] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" aria-hidden />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Conflicts (only when present: front and center) */}
         {hasConflicts && (
@@ -120,14 +291,21 @@ export function WelcomeBanner() {
               <div className="shrink-0 w-9 h-9 rounded-lg bg-[var(--danger)]/15 text-[var(--danger)] flex items-center justify-center">
                 <AlertTriangle className="w-4 h-4" aria-hidden />
               </div>
-              <div className="flex-1">
-                <h2 className="text-[13px] font-bold uppercase tracking-widest text-[var(--text-primary)]">
+              <div className="flex-1 min-w-0">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
                   Calendar conflicts <span className="ml-1 text-[var(--text-secondary)] font-normal normal-case tracking-normal">({data.conflicts.length})</span>
                 </h2>
-                <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                   Overlaps or buffer violations in the next 7 days.
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => navigate("/calendar")}
+                className="btn btn-sm btn-outline shrink-0"
+              >
+                Resolve in Calendar
+              </button>
             </header>
             <ul className="divide-y divide-[var(--border)]">
               {data.conflicts.map((c, i) => {
@@ -155,17 +333,24 @@ export function WelcomeBanner() {
         )}
 
         {/* Upcoming events */}
-        <section className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/60 overflow-hidden">
+        <section className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/50 overflow-hidden">
           <header className="flex items-center gap-3 px-4 py-3 border-b border-[var(--border)]">
             <div className="shrink-0 w-9 h-9 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
               <CalendarDays className="w-4 h-4" aria-hidden />
             </div>
-            <div className="flex-1">
-              <h2 className="text-[13px] font-bold uppercase tracking-widest text-[var(--text-primary)]">Upcoming (next 7 days)</h2>
-              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+            <div className="flex-1 min-w-0">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">Upcoming (next 7 days)</h2>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 {hasEvents ? `${data.upcoming.length} event${data.upcoming.length === 1 ? "" : "s"} in view.` : "No scheduled events."}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => navigate("/calendar")}
+              className="btn btn-sm btn-outline shrink-0"
+            >
+              {hasEvents ? "View Calendar" : "+ Add Event"}
+            </button>
           </header>
           {hasEvents ? (
             <ul className="divide-y divide-[var(--border)]">
@@ -192,47 +377,63 @@ export function WelcomeBanner() {
               })}
             </ul>
           ) : (
-            <div className="px-4 py-6 text-center text-[12px] text-[var(--text-secondary)]">
-              Nothing on the calendar. Add events via <code className="text-[var(--text-primary)]">calendar_add_event</code>.
+            <div className="px-4 py-5 text-center text-xs text-[var(--text-secondary)]">
+              Your calendar is clear for the next 7 days.
             </div>
           )}
         </section>
 
-        {/* Profile freshness nudge (only when the profile needs attention) */}
+        {/* Profile freshness nudge */}
         {profileStale && (
-          <section className="rounded-xl border border-amber-accent/30 bg-amber-accent/5 p-4 flex items-start gap-3">
-            <div className="shrink-0 w-9 h-9 rounded-lg bg-amber-accent/10 text-amber-accent flex items-center justify-center">
+          <section className="rounded-xl border border-[var(--border-strong)] bg-[var(--accent-soft)] p-4 flex items-start gap-3">
+            <div className="shrink-0 w-9 h-9 rounded-lg bg-[var(--bg-primary)] text-[var(--accent)] flex items-center justify-center border border-[var(--border)]">
               <UserCircle className="w-4 h-4" aria-hidden />
             </div>
             <div className="min-w-0 flex-1">
-              <h3 className="text-[13px] font-bold uppercase tracking-widest text-[var(--text-primary)]">Keep your profile current</h3>
-              <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">Keep your profile current</h3>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
                 {data.profile.emptySections.length > 0 && (
-                  <>The agent uses your profile to honor coding style and name people correctly. <span className="text-[var(--text-primary)]">{data.profile.emptySections.length} section{data.profile.emptySections.length === 1 ? "" : "s"} still empty</span>: {data.profile.emptySections.join(", ")}.</>
+                  <>The agent uses your profile to honor coding style and name people correctly. <span className="text-[var(--text-primary)] font-medium">{data.profile.emptySections.length} section{data.profile.emptySections.length === 1 ? "" : "s"} still empty</span>: {data.profile.emptySections.join(", ")}.</>
                 )}
                 {data.profile.emptySections.length === 0 && data.profile.daysSinceUpdate != null && data.profile.daysSinceUpdate >= 30 && (
                   <>Your profile hasn&apos;t been updated in {data.profile.daysSinceUpdate} days.</>
                 )}
               </p>
-              <p className="mt-2 text-[11px] text-[var(--text-secondary)] inline-flex items-center gap-1">
-                Open <code className="text-[var(--text-primary)]">knowledge/profile.md</code> in the sidebar to edit
-                <ArrowRight className="w-3 h-3" aria-hidden />
-              </p>
+              {onOpenProfile && (
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  className="btn btn-sm btn-primary mt-3 inline-flex items-center gap-1.5"
+                >
+                  Edit Profile
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+                </button>
+              )}
             </div>
           </section>
         )}
 
         {/* Empty-state nudge when there's no profile at all */}
         {!data.profile.exists && (
-          <section className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/60 p-4 flex items-start gap-3">
+          <section className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/50 p-4 flex items-start gap-3">
             <div className="shrink-0 w-9 h-9 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
               <UserCircle className="w-4 h-4" aria-hidden />
             </div>
             <div className="min-w-0 flex-1">
-              <h3 className="text-[13px] font-bold uppercase tracking-widest text-[var(--text-primary)]">Set up your profile</h3>
-              <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">Set up your profile</h3>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
                 Kontexta hands your profile to the agent on every session start: coding rules, roadmap, team roster. Create one to make sessions consistent.
               </p>
+              {onOpenProfile && (
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  className="btn btn-sm btn-primary mt-3 inline-flex items-center gap-1.5"
+                >
+                  Set Up Profile
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+                </button>
+              )}
             </div>
           </section>
         )}

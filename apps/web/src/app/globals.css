@@ -9,13 +9,19 @@
   --bg-primary: #F4F3EF;
   --bg-secondary: #ECE9E2;
   --bg-tertiary: #E0DDD3;
+  --surface-elevated: #FFFFFF;
   --text-primary: #0F274F;
   --text-secondary: #4A5874;
   --muted: #94A3B8;
-  --border: rgba(180, 120, 30, 0.2);
+  --border: rgba(15, 39, 79, 0.12);
+  --border-subtle: rgba(15, 39, 79, 0.08);
+  --border-strong: rgba(180, 120, 30, 0.28);
 
   --accent: #B4781E;
-  --accent-soft: rgba(180, 120, 30, 0.16);
+  --accent-soft: rgba(180, 120, 30, 0.14);
+  --prose-heading: #0F274F;
+  --prose-heading-accent: #8E5E14;
+  --prose-strong: #0F274F;
   --success: #2F855A;
   --warning: #C0841A;
   --danger: #C05656;
@@ -30,31 +36,34 @@
   /* --font-sans / --font-mono / --font-title come from next/font in layout.tsx */
 }
 
-/* Dark theme: the kontexta.dev Blueprint × Ember system (formerly the opt-in
-   "blueprint" theme; the earlier navy/gold dark theme was retired 2026-09-29).
-   See docs/superpowers/2026-07-21-blueprint-app-theme-design.md */
+/* Dark theme: the kontexta.dev Blueprint × Ember system. */
 .dark {
-  --bg-primary: #060A12;
-  --bg-secondary: #0D1119;
-  --bg-tertiary: #10141F;
+  --bg-primary: #090D16;
+  --bg-secondary: #101624;
+  --bg-tertiary: #172033;
+  --surface-elevated: #141C2E;
   --text-primary: #E8EDF5;
-  --text-secondary: #C4B49A;
-  --muted: #A89880;
-  --border: rgba(224, 144, 48, 0.3);
+  --text-secondary: #B8C2D4;
+  --muted: #8B97AD;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.05);
+  --border-strong: rgba(224, 144, 48, 0.35);
 
   --accent: #E09030;
   --accent-soft: rgba(224, 144, 48, 0.14);
+  --prose-heading: #F1F5F9;
+  --prose-heading-accent: #E5C079;
+  --prose-strong: #F8FAFC;
   --success: #2F855A;
   --warning: #C0841A;
   --danger: #C05656;
   --danger-soft: rgba(192, 86, 86, 0.15);
-  --text-tertiary: #8E8270;
+  --text-tertiary: #7D89A0;
 
   --font-title: var(--font-saira);
 }
 
-/* Square corners under dark; bp-keep-round is the escape hatch. */
-.dark [class*="rounded"] { border-radius: 0 !important; }
+/* Pill/circle escape hatch utility retained for call-site compatibility. */
 .dark .bp-keep-round { border-radius: 9999px !important; }
 
 /* Chrome utilities: no rules outside .dark, so the classes are inert
@@ -73,8 +82,8 @@
 .dark .bp-toolbar-btn { color: var(--text-secondary); }
 .dark .bp-grid {
   background-image:
-    linear-gradient(rgba(224, 144, 48, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(224, 144, 48, 0.05) 1px, transparent 1px);
+    linear-gradient(rgba(224, 144, 48, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(224, 144, 48, 0.035) 1px, transparent 1px);
   background-size: 22px 22px;
 }
 /* Title-block annotation: visible in every theme. Dark layers its
@@ -308,13 +317,13 @@ option {
   gap: 6px;
   background: transparent;
   border: 1px solid transparent;
-  color: #0F274F;
-  font-family: system-ui, -apple-system, sans-serif;
+  color: var(--text-primary);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   font-weight: 600;
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: color 0.15s, background 0.15s, border-color 0.15s;
+  transition: color 0.15s, background 0.15s, border-color 0.15s, box-shadow 0.15s;
 }
 
 .dark .btn {
@@ -324,8 +333,8 @@ option {
 .btn:hover,
 .btn:active,
 .btn:focus {
-  color: #FFFFFF;
-  background: var(--accent);
+  color: var(--text-primary);
+  background: var(--accent-soft);
 }
 
 .btn:focus-visible {
@@ -335,25 +344,24 @@ option {
 
 .btn:disabled,
 .btn[aria-disabled="true"] {
-  opacity: 0.35;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
 .btn:disabled:hover,
 .btn:disabled:active,
 .btn:disabled:focus {
-  color: #94A3B8;
+  color: var(--muted);
   background: transparent;
 }
 
 /* Sizes */
-.btn-sm      { padding: 4px 10px; font-size: 11px; border-radius: 4px; }
-.btn-md      { padding: 7px 14px; font-size: 13px; border-radius: 6px; }
-.btn-icon-sm { width: 28px; height: 28px; padding: 0; font-size: 14px; border-radius: 4px; }
-.btn-icon-md { width: 32px; height: 32px; padding: 0; font-size: 16px; border-radius: 6px; }
+.btn-sm      { padding: 4px 10px; font-size: 12px; border-radius: 6px; }
+.btn-md      { padding: 7px 14px; font-size: 13px; border-radius: 8px; }
+.btn-icon-sm { width: 28px; height: 28px; padding: 0; font-size: 14px; border-radius: 6px; }
+.btn-icon-md { width: 32px; height: 32px; padding: 0; font-size: 16px; border-radius: 8px; }
 
-/* Primary role: solid accent. Replaces ad-hoc `!text-amber-accent` and
-   docs-area solid-accent buttons. */
+/* Primary role: solid accent CTA. */
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
@@ -362,7 +370,8 @@ option {
 .btn-primary:hover,
 .btn-primary:active,
 .btn-primary:focus {
-  background: color-mix(in srgb, var(--accent) 82%, black);
+  background: color-mix(in srgb, var(--accent) 86%, black);
+  border-color: color-mix(in srgb, var(--accent) 86%, black);
   color: #FFFFFF;
 }
 .btn-primary:disabled:hover,
@@ -372,48 +381,78 @@ option {
   color: #FFFFFF;
 }
 
-/* Dark-mode override: dark background + orange text at rest, solid on hover.
-   Mirrors the btn-outline pattern but uses the accent colour instead of gold. */
 .dark .btn-primary {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: var(--accent);
   border-color: var(--accent);
-  color: var(--accent);
+  color: #090D16;
 }
 .dark .btn-primary:hover,
 .dark .btn-primary:active,
 .dark .btn-primary:focus {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #FFFFFF;
+  background: color-mix(in srgb, var(--accent) 88%, white);
+  border-color: color-mix(in srgb, var(--accent) 88%, white);
+  color: #090D16;
 }
 .dark .btn-primary:disabled:hover,
 .dark .btn-primary:disabled:active,
 .dark .btn-primary:disabled:focus {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
+  background: var(--accent);
+  color: #090D16;
 }
 
-/* Outline role: persistent subtle border/background at rest, so an
-   icon-only action (e.g. the calendar close button) reads as a button
-   instead of blending into the toolbar until hovered. */
-.btn-outline {
+/* Outline / secondary role: subtle persistent border & surface at rest. */
+.btn-outline,
+.btn-secondary {
   border-color: var(--border);
   background: color-mix(in srgb, var(--bg-tertiary) 60%, transparent);
 }
+.btn-outline:hover,
+.btn-secondary:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-tertiary);
+}
+
+/* Reusable themed input utility */
+.input {
+  background-color: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.input::placeholder {
+  color: var(--text-tertiary);
+}
+.input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
 
 /* Destructive role */
-.btn-destructive { color: var(--danger); }
+.btn-destructive,
+.dark .btn-destructive {
+  color: var(--danger);
+}
 
 .btn-destructive:hover,
 .btn-destructive:active,
-.btn-destructive:focus {
+.btn-destructive:focus,
+.dark .btn-destructive:hover,
+.dark .btn-destructive:active,
+.dark .btn-destructive:focus {
   color: #ffffff;
   background: color-mix(in srgb, var(--danger) 85%, transparent);
 }
 
 .btn-destructive:disabled:hover,
 .btn-destructive:disabled:active,
-.btn-destructive:disabled:focus {
+.btn-destructive:disabled:focus,
+.dark .btn-destructive:disabled:hover,
+.dark .btn-destructive:disabled:active,
+.dark .btn-destructive:disabled:focus {
   color: var(--danger);
   background: transparent;
 }

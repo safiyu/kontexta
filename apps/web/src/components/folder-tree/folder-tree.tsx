@@ -18,6 +18,7 @@ interface ProjectFile {
   id: number;
   path: string;
   title: string;
+  project_id?: number | null;
   content_class?: "dictionary" | "note" | "journal" | "project" | null;
 }
 
@@ -36,6 +37,7 @@ interface FolderTreeProps {
   knowledgeFolders: string[];
   projectBasePath: string;
   knowledgeBasePath: string;
+  projectFileCounts?: Record<number, number>;
   onSelectProject: (projectId: number) => void;
   onSelectKnowledge: () => void;
   onSelectFavorites: () => void;
@@ -162,7 +164,7 @@ function TagSection({
                   title={`Show files tagged "${t.name}"`}
                 >
                   <Tag className={`w-3 h-3 shrink-0 ${active ? "text-[var(--accent)]" : "text-[var(--text-secondary)] group-hover:text-[var(--accent)]"}`} aria-hidden />
-                  <span className="truncate flex-1 text-left lowercase first-letter:uppercase">{t.name}</span>
+                  <span className="truncate flex-1 text-left">{t.name}</span>
                   <span className={`text-[10px] font-mono tabular-nums ${active ? "text-[var(--accent)]" : "text-[var(--text-secondary)]/60"}`}>{t.count}</span>
                 </button>
               );
@@ -231,6 +233,10 @@ function FolderNodes({
   );
 }
 
+function countNodeFiles(node: FolderTreeNode): number {
+  return node.files.length + node.children.reduce((acc, child) => acc + countNodeFiles(child), 0);
+}
+
 export function FolderTree({
   projects,
   projectFiles,
@@ -242,6 +248,7 @@ export function FolderTree({
   knowledgeFolders,
   projectBasePath,
   knowledgeBasePath,
+  projectFileCounts,
   onSelectProject,
   onSelectKnowledge,
   onSelectFavorites,
@@ -278,6 +285,9 @@ export function FolderTree({
         <div className="space-y-0.5">
           {projects.map((project) => {
             const isSelected = selectedProjectId === project.id;
+            const projFileCount = projectFileCounts
+              ? (projectFileCounts[project.id] ?? 0)
+              : projectFiles.filter((f) => f.project_id === project.id).length;
             return (
               <TreeNode
                 key={project.id}
@@ -286,6 +296,7 @@ export function FolderTree({
                 active={isSelected && selectedFolder === null}
                 initialExpanded={isSelected}
                 hasHands={project.has_hands}
+                count={projFileCount > 0 ? projFileCount : undefined}
                 onClick={() => {
                   onSelectProject(project.id);
                   onSelectFolder(null);
@@ -409,6 +420,7 @@ export function FolderTree({
                 {visibleBuckets.map((bucket) => {
                   const node = bucketByName.get(bucket.name) ?? emptyBucketNode(bucket.name);
                   const isEmpty = node.children.length === 0 && node.files.length === 0;
+                  const bucketCount = countNodeFiles(node);
                   return (
                     <TreeNode
                       key={bucket.name}
@@ -417,6 +429,7 @@ export function FolderTree({
                         className: `w-3.5 h-3.5 ${isEmpty ? "text-[var(--text-secondary)] opacity-60" : "text-[#FF7F50]"} group-hover:text-[var(--accent)] transition-colors`,
                       })}
                       active={selectedFolder === bucket.name}
+                      count={bucketCount > 0 ? bucketCount : undefined}
                       onClick={() => onSelectKnowledgeFolder(bucket.name)}
                       trailingAction={
                         onCreateBucketFolder ? (

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { AlertCircle, Copy, Check } from "lucide-react";
+import { AlertCircle, ChevronDown, Copy, Check } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { useAgents, type ToggleResult } from "@/hooks/use-agents";
 import { McpControls } from "@/components/agents/mcp-controls";
@@ -26,7 +26,8 @@ const DESCRIPTIONS: Record<number, string> = {
   2: "Hooks are installed for each agent you selected. You can also register the kxta MCP server in each one and choose how much it may do without asking.",
   3: "Help AI agents understand you better by filling in your profile.",
 };
-const FIELD = "w-full rounded-md border border-[var(--border)] bg-[var(--bg-primary)] px-3 py-2 text-sm text-[var(--text-primary)]";
+const STEP_LABELS = ["Agents", "Connect", "Profile"];
+const FIELD = "input w-full";
 const PRIMARY = "btn btn-md btn-primary";
 const SECONDARY = "btn btn-md btn-outline";
 
@@ -40,12 +41,13 @@ export function FirstRunWizard({ open, onClose, initialStep = 1, onSaved }: Firs
   const [copied, setCopied] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showMoreProfile, setShowMoreProfile] = useState(false);
 
-  // Reset state when the wizard opens
   useEffect(() => {
     if (!open) return;
     setStep(initialStep);
     setError(null);
+    setShowMoreProfile(false);
   }, [open, initialStep]);
 
   const agents = state?.agents ?? [];
@@ -128,7 +130,7 @@ export function FirstRunWizard({ open, onClose, initialStep = 1, onSaved }: Firs
     else if (a.hooks_installed) body = <span>{a.name} installed ✓</span>;
     else body = <span className="text-[var(--text-secondary)]">Not installed yet.</span>;
     return (
-      <li key={id} className="rounded-md border border-[var(--border)] p-3 text-sm space-y-2">
+      <li key={id} className="rounded-lg border border-[var(--border)] p-3 text-sm space-y-2">
         <div className="font-medium mb-1">{a.name}</div>
         {body}
         {a.mcp_supported && state && <McpControls agent={a} state={state} mcpAction={mcpAction} />}
@@ -136,11 +138,54 @@ export function FirstRunWizard({ open, onClose, initialStep = 1, onSaved }: Firs
     );
   };
 
+  const coreFields = [
+    { key: "name", label: "Name", multiline: false, placeholder: "e.g. Alex" },
+    { key: "role", label: "Role", multiline: false, placeholder: "e.g. Full-stack engineer" },
+    { key: "preferences", label: "Preferences", multiline: false, placeholder: "e.g. TypeScript, concise explanations, TDD" },
+  ] as const;
+
+  const extraFields = [
+    { key: "vision", label: "Vision", multiline: false, placeholder: "e.g. Improve API performance and developer workflows" },
+    { key: "roadmap", label: "Roadmap", multiline: false, placeholder: "e.g. Q3 auth refactor; performance benchmarking" },
+    { key: "sessionCodingStyle", label: "Session coding style", multiline: true, placeholder: "e.g. one-line comments only; no auto push to git; ask before migrations" },
+    { key: "teamMembersAndRoles", label: "Team members & roles", multiline: true, placeholder: "e.g. Alice - Product Manager\nBob - DevOps / SRE" },
+    { key: "notes", label: "Notes", multiline: true, placeholder: "Free-form scratch space." },
+  ] as const;
+
   return (
     <Dialog open={open} onClose={onClose} title={TITLES[step]} description={DESCRIPTIONS[step]} widthClass="max-w-2xl">
-      <div className="overflow-y-auto p-6 text-[var(--text-primary)]">
+      <div className="overflow-y-auto p-2 sm:p-4 text-[var(--text-primary)] space-y-5">
+        <div className="flex items-center gap-2 pb-2 border-b border-[var(--border)]" aria-label={`Step ${step} of 3`}>
+          {STEP_LABELS.map((label, idx) => {
+            const num = idx + 1;
+            const active = num === step;
+            const done = num < step;
+            return (
+              <div key={label} className="flex items-center gap-2 flex-1 min-w-0">
+                <span
+                  className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shrink-0 bp-keep-round ${
+                    active
+                      ? "bg-[var(--accent)] text-white dark:text-[#090D16]"
+                      : done
+                        ? "bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border-strong)]"
+                        : "bg-[var(--bg-secondary)] text-[var(--text-tertiary)] border border-[var(--border)]"
+                  }`}
+                >
+                  {done ? <Check className="w-3.5 h-3.5" aria-hidden /> : num}
+                </span>
+                <span className={`text-xs truncate ${active ? "font-bold text-[var(--text-primary)]" : "text-[var(--text-secondary)]"}`}>
+                  {label}
+                </span>
+                {idx < STEP_LABELS.length - 1 && (
+                  <div className="flex-1 h-px bg-[var(--border)] hidden sm:block" aria-hidden />
+                )}
+              </div>
+            );
+          })}
+        </div>
+
         {error && (
-          <div className="mb-4 flex items-start gap-2 rounded-md bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]" role="alert">
+          <div className="flex items-start gap-2 rounded-lg bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]" role="alert">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>{error}</span>
           </div>
@@ -148,18 +193,34 @@ export function FirstRunWizard({ open, onClose, initialStep = 1, onSaved }: Firs
 
         {step === 1 && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-2">
-              {agents.map((a) => (
-                <label key={a.id} className="flex items-start gap-2 rounded-lg border border-[var(--border)] p-3 text-sm hover:bg-[var(--bg-tertiary)] cursor-pointer">
-                  <input type="checkbox" aria-label={a.name} checked={selected.has(a.id)} onChange={() => toggle(a.id)} />
-                  <span>
-                    <span className="font-medium">{a.name}</span>
-                    {!a.hooks_supported && <span className="block text-xs text-[var(--text-secondary)]">MCP capture only</span>}
-                  </span>
-                </label>
-              ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {agents.map((a) => {
+                const isChecked = selected.has(a.id);
+                return (
+                  <label
+                    key={a.id}
+                    className={`flex items-start gap-2.5 rounded-xl border p-3 text-sm cursor-pointer transition-colors ${
+                      isChecked
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                        : "border-[var(--border)] hover:bg-[var(--bg-tertiary)]/50"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={a.name}
+                      checked={isChecked}
+                      onChange={() => toggle(a.id)}
+                      className="mt-0.5 accent-amber-accent"
+                    />
+                    <span>
+                      <span className="font-medium">{a.name}</span>
+                      {!a.hooks_supported && <span className="block text-xs text-[var(--text-secondary)]">MCP capture only</span>}
+                    </span>
+                  </label>
+                );
+              })}
             </div>
-            <div className="flex justify-end gap-2 pt-4">
+            <div className="flex justify-end gap-2 pt-2">
               <button className={SECONDARY} onClick={() => setStep(3)}>Skip for now</button>
               <button className={PRIMARY} onClick={() => void applyAgents()} disabled={saving || !state}>{saving ? "Applying…" : "Continue"}</button>
             </div>
@@ -170,9 +231,9 @@ export function FirstRunWizard({ open, onClose, initialStep = 1, onSaved }: Firs
           <div className="space-y-4">
             <ul className="space-y-2">
               {[...selected].map((id) => hooksRow(id))}
-              {selected.size === 0 && <li className="text-sm text-[var(--text-secondary)]">No agents enabled - you can enable them later from Configure → AGENTS.</li>}
+              {selected.size === 0 && <li className="text-sm text-[var(--text-secondary)]">No agents enabled - you can enable them later from Configure → Agents.</li>}
             </ul>
-            <div className="flex justify-end gap-2 pt-4">
+            <div className="flex justify-end gap-2 pt-2">
               <button className={SECONDARY} onClick={() => setStep(1)}>Back</button>
               <button className={PRIMARY} onClick={() => setStep(3)}>Continue</button>
             </div>
@@ -181,26 +242,62 @@ export function FirstRunWizard({ open, onClose, initialStep = 1, onSaved }: Firs
 
         {step === 3 && (
           <div className="space-y-4">
-            {([
-              { key: "name", label: "Name", multiline: false, placeholder: "e.g. Alex" },
-              { key: "role", label: "Role", multiline: false, placeholder: "e.g. Full-stack engineer" },
-              { key: "vision", label: "Vision", multiline: false, placeholder: "e.g. Improve API performance and developer workflows" },
-              { key: "roadmap", label: "Roadmap", multiline: false, placeholder: "e.g. Q3 auth refactor; performance benchmarking" },
-              { key: "preferences", label: "Preferences", multiline: false, placeholder: "e.g. TypeScript, concise explanations, TDD" },
-              { key: "sessionCodingStyle", label: "Session coding style", multiline: true, placeholder: "e.g. one-line comments only; no auto push to git; ask before migrations" },
-              { key: "teamMembersAndRoles", label: "Team members & roles", multiline: true, placeholder: "e.g. Alice - Product Manager\nBob - DevOps / SRE" },
-              { key: "notes", label: "Notes", multiline: true, placeholder: "Free-form scratch space." },
-            ] as const).map(({ key, label, multiline, placeholder }) => (
+            {coreFields.map(({ key, label, placeholder }) => (
               <div key={key}>
-                <label htmlFor={`wizard-${key}`} className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">{label}</label>
-                {multiline ? (
-                  <textarea id={`wizard-${key}`} value={sections[key]} onChange={(e) => setSections({ ...sections, [key]: e.target.value })} className={FIELD} rows={3} placeholder={placeholder} />
-                ) : (
-                  <input id={`wizard-${key}`} type="text" value={sections[key]} onChange={(e) => setSections({ ...sections, [key]: e.target.value })} className={FIELD} placeholder={placeholder} />
-                )}
+                <label htmlFor={`wizard-${key}`} className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">{label}</label>
+                <input
+                  id={`wizard-${key}`}
+                  type="text"
+                  value={sections[key]}
+                  onChange={(e) => setSections({ ...sections, [key]: e.target.value })}
+                  className={FIELD}
+                  placeholder={placeholder}
+                />
               </div>
             ))}
-            <div className="flex justify-end gap-2 pt-4">
+
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowMoreProfile((v) => !v)}
+                aria-expanded={showMoreProfile}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors"
+              >
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showMoreProfile ? "rotate-180" : ""}`} aria-hidden />
+                More profile details (optional)
+              </button>
+
+              {showMoreProfile && (
+                <div className="mt-3 space-y-3 pt-3 border-t border-[var(--border)]">
+                  {extraFields.map(({ key, label, multiline, placeholder }) => (
+                    <div key={key}>
+                      <label htmlFor={`wizard-${key}`} className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">{label}</label>
+                      {multiline ? (
+                        <textarea
+                          id={`wizard-${key}`}
+                          value={sections[key]}
+                          onChange={(e) => setSections({ ...sections, [key]: e.target.value })}
+                          className={FIELD}
+                          rows={3}
+                          placeholder={placeholder}
+                        />
+                      ) : (
+                        <input
+                          id={`wizard-${key}`}
+                          type="text"
+                          value={sections[key]}
+                          onChange={(e) => setSections({ ...sections, [key]: e.target.value })}
+                          className={FIELD}
+                          placeholder={placeholder}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
               <button className={SECONDARY} onClick={onClose}>Skip</button>
               <button className={PRIMARY} onClick={() => void handleSaveProfile()} disabled={saving}>{saving ? "Saving..." : "Finish & Launch"}</button>
             </div>

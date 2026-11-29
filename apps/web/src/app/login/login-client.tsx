@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { ChevronDown } from "lucide-react";
 import { AnimatedLogo } from "@/components/layout/animated-logo";
 
 export function LoginClient({ isSetupRequired }: { isSetupRequired: boolean }) {
@@ -9,6 +10,7 @@ export function LoginClient({ isSetupRequired }: { isSetupRequired: boolean }) {
   const [password, setPassword] = useState("");
   const [bypassIps, setBypassIps] = useState("127.0.0.1, localhost");
   const [trustProxyHeaders, setTrustProxyHeaders] = useState(false);
+  const [showNetworkAdvanced, setShowNetworkAdvanced] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -90,35 +92,49 @@ export function LoginClient({ isSetupRequired }: { isSetupRequired: boolean }) {
           </div>
 
           {isSetupRequired && (
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">
-                Bypass Authentication For (IPs)
-              </label>
-              <input
-                type="text"
-                value={bypassIps}
-                onChange={(e) => setBypassIps(e.target.value)}
-                placeholder="127.0.0.1, localhost"
-                className="w-full bg-[var(--bg-primary)] border border-[var(--border)] rounded-lg px-4 py-3 text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] transition-all text-sm font-mono"
-              />
-              <p className="text-xs text-[var(--text-tertiary)] mt-1">
-                Comma-separated list of IPs. Leave "127.0.0.1, localhost" to skip login when accessing from the same machine.
-              </p>
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowNetworkAdvanced((v) => !v)}
+                aria-expanded={showNetworkAdvanced}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors"
+              >
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showNetworkAdvanced ? "rotate-180" : ""}`} aria-hidden />
+                Advanced network settings
+              </button>
 
-              <label className="flex items-start gap-2 mt-3 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={trustProxyHeaders}
-                  onChange={(e) => setTrustProxyHeaders(e.target.checked)}
-                  className="mt-0.5 accent-[var(--accent)]"
-                />
-                <span className="text-xs text-[var(--text-secondary)] leading-snug">
-                  Trust <code className="font-mono">X-Forwarded-For</code> headers
-                  <span className="block text-[var(--text-tertiary)] mt-0.5">
-                    Only enable this if Kontexta sits behind a reverse proxy you control (nginx, Caddy, Cloudflare Tunnel). Without a proxy, any caller on the network can spoof these headers and bypass auth.
-                  </span>
-                </span>
-              </label>
+              {showNetworkAdvanced && (
+                <div className="space-y-2 mt-3 pt-3 border-t border-[var(--border)]">
+                  <label className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">
+                    Bypass Authentication For (IPs)
+                  </label>
+                  <input
+                    type="text"
+                    value={bypassIps}
+                    onChange={(e) => setBypassIps(e.target.value)}
+                    placeholder="127.0.0.1, localhost"
+                    className="input w-full text-sm font-mono"
+                  />
+                  <p className="text-xs text-[var(--text-tertiary)] mt-1">
+                    Comma-separated list of IPs. Leave &quot;127.0.0.1, localhost&quot; to skip login when accessing from the same machine.
+                  </p>
+
+                  <label className="flex items-start gap-2 mt-3 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={trustProxyHeaders}
+                      onChange={(e) => setTrustProxyHeaders(e.target.checked)}
+                      className="mt-0.5 accent-[var(--accent)]"
+                    />
+                    <span className="text-xs text-[var(--text-secondary)] leading-snug">
+                      Trust <code className="font-mono">X-Forwarded-For</code> headers
+                      <span className="block text-[var(--text-tertiary)] mt-0.5">
+                        Only enable this if Kontexta sits behind a reverse proxy you control (nginx, Caddy, Cloudflare Tunnel). Without a proxy, any caller on the network can spoof these headers and bypass auth.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              )}
             </div>
           )}
 

@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 import type { HygieneFileSummary, HygieneIssueKind, HygieneReport } from "kxta-core";
 import { Dialog } from "@/components/ui/dialog";
+import { AppRail } from "@/components/layout/app-rail";
 
 type Tab = "duplicates" | "overlaps" | "stale";
 
@@ -401,21 +402,25 @@ export function HygieneClient() {
   const survivorDetail = keepSide === "a" ? fileDetailA : fileDetailB;
   const redundantDetail = keepSide === "a" ? fileDetailB : fileDetailA;
 
+  const dupCount = report?.summary.duplicates_count ?? 0;
+  const overlapCount = report?.summary.dictionary_overlaps_count ?? 0;
+  const staleCount = report?.summary.stale_references_count ?? 0;
+
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]">
-      <header className="h-auto min-h-14 py-2 px-4 border-b border-[var(--border)] bg-[var(--bg-secondary)]/80 backdrop-blur-xl flex flex-wrap items-center justify-between gap-3 shrink-0">
+    <div className="h-screen overflow-hidden flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]">
+      <header className="sticky top-0 z-30 h-14 px-4 sm:px-6 border-b border-[var(--border)] bg-[var(--bg-secondary)]/85 backdrop-blur-xl flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => router.push("/")}
-            className="btn btn-sm inline-flex items-center gap-1.5"
+            className="btn btn-sm btn-outline inline-flex items-center gap-1.5"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden />
             Vault
           </button>
-          <div className="flex items-center gap-2 font-bold text-sm tracking-wider uppercase">
+          <div className="flex items-center gap-2 font-bold text-sm tracking-wide">
             <Sparkles className="w-4 h-4 text-[var(--accent)]" aria-hidden />
-            Knowledge Hygiene
+            <span>Knowledge Hygiene</span>
           </div>
         </div>
 
@@ -424,7 +429,7 @@ export function HygieneClient() {
             type="button"
             onClick={() => setIncludeJournal((v) => !v)}
             aria-pressed={includeJournal}
-            className={`btn btn-sm text-xs inline-flex items-center gap-1 ${includeJournal ? "border-[var(--accent)] text-[var(--accent)]" : ""}`}
+            className={`btn btn-sm text-xs inline-flex items-center gap-1 ${includeJournal ? "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--accent)]" : "btn-outline"}`}
           >
             <CalendarDays className="w-3.5 h-3.5" aria-hidden />
             Journal
@@ -433,7 +438,7 @@ export function HygieneClient() {
             type="button"
             onClick={() => setIncludeDismissed((v) => !v)}
             aria-pressed={includeDismissed}
-            className={`btn btn-sm text-xs inline-flex items-center gap-1 ${includeDismissed ? "border-[var(--accent)] text-[var(--accent)]" : ""}`}
+            className={`btn btn-sm text-xs inline-flex items-center gap-1 ${includeDismissed ? "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--accent)]" : "btn-outline"}`}
           >
             <EyeOff className="w-3.5 h-3.5" aria-hidden />
             Dismissed{report?.summary.dismissed_count ? ` (${report.summary.dismissed_count})` : ""}
@@ -441,7 +446,7 @@ export function HygieneClient() {
           <button
             type="button"
             onClick={copyTabAgentPrompt}
-            className="btn btn-sm text-xs inline-flex items-center gap-1"
+            className="btn btn-sm btn-outline text-xs inline-flex items-center gap-1"
             title="Copy AI cleanup prompt for active tab"
           >
             <Copy className="w-3.5 h-3.5" aria-hidden />
@@ -459,33 +464,67 @@ export function HygieneClient() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-5xl w-full mx-auto p-6 space-y-6">
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-          <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Files</div>
-            <div className="text-xl font-bold mt-1">{stats?.total_files ?? 0}</div>
+      <div className="flex-1 flex min-h-0">
+        <AppRail />
+
+        <div className="flex-1 overflow-y-auto">
+          <main className="max-w-5xl w-full mx-auto p-6 space-y-6">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+            <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/60">
+              <div className="text-[11px] font-medium text-[var(--text-secondary)]">Files</div>
+              <div className="text-xl font-bold mt-1">{stats?.total_files ?? 0}</div>
+            </div>
+            <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/60">
+              <div className="text-[11px] font-medium text-[var(--text-secondary)]">Chunks</div>
+              <div className="text-xl font-bold mt-1">{stats?.total_chunks ?? 0}</div>
+            </div>
+            <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/60">
+              <div className="text-[11px] font-medium text-[var(--text-secondary)]">Vector Coverage</div>
+              <div className="text-xl font-bold mt-1">{coveragePct}%</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTab("duplicates")}
+              className={`p-3.5 rounded-xl border text-left transition-all ${
+                dupCount > 0
+                  ? "border-[var(--border-strong)] bg-[var(--accent-soft)]"
+                  : "border-[var(--border)] bg-[var(--bg-secondary)]/60"
+              } ${tab === "duplicates" ? "ring-1 ring-[var(--accent)]" : ""}`}
+            >
+              <div className="text-[11px] font-medium text-[var(--text-secondary)]">Duplicates</div>
+              <div className={`text-xl font-bold mt-1 ${dupCount > 0 ? "text-[var(--accent)]" : "text-emerald-600 dark:text-emerald-400"}`}>
+                {dupCount}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("overlaps")}
+              className={`p-3.5 rounded-xl border text-left transition-all ${
+                overlapCount > 0
+                  ? "border-[var(--border-strong)] bg-[var(--accent-soft)]"
+                  : "border-[var(--border)] bg-[var(--bg-secondary)]/60"
+              } ${tab === "overlaps" ? "ring-1 ring-[var(--accent)]" : ""}`}
+            >
+              <div className="text-[11px] font-medium text-[var(--text-secondary)]">Dict Overlaps</div>
+              <div className={`text-xl font-bold mt-1 ${overlapCount > 0 ? "text-[var(--accent)]" : "text-emerald-600 dark:text-emerald-400"}`}>
+                {overlapCount}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("stale")}
+              className={`p-3.5 rounded-xl border text-left transition-all ${
+                staleCount > 0
+                  ? "border-[var(--border-strong)] bg-[var(--accent-soft)]"
+                  : "border-[var(--border)] bg-[var(--bg-secondary)]/60"
+              } ${tab === "stale" ? "ring-1 ring-[var(--accent)]" : ""}`}
+            >
+              <div className="text-[11px] font-medium text-[var(--text-secondary)]">Stale Refs</div>
+              <div className={`text-xl font-bold mt-1 ${staleCount > 0 ? "text-[var(--accent)]" : "text-emerald-600 dark:text-emerald-400"}`}>
+                {staleCount}
+              </div>
+            </button>
           </div>
-          <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Chunks</div>
-            <div className="text-xl font-bold mt-1">{stats?.total_chunks ?? 0}</div>
-          </div>
-          <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Vector Coverage</div>
-            <div className="text-xl font-bold mt-1">{coveragePct}%</div>
-          </div>
-          <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Duplicates</div>
-            <div className="text-xl font-bold mt-1">{report?.summary.duplicates_count ?? 0}</div>
-          </div>
-          <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Dict Overlaps</div>
-            <div className="text-xl font-bold mt-1">{report?.summary.dictionary_overlaps_count ?? 0}</div>
-          </div>
-          <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">Stale Refs</div>
-            <div className="text-xl font-bold mt-1">{report?.summary.stale_references_count ?? 0}</div>
-          </div>
-        </div>
 
         <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-2">
           <button
@@ -985,7 +1024,9 @@ export function HygieneClient() {
             )}
           </div>
         )}
-      </main>
+          </main>
+        </div>
+      </div>
 
       <Dialog
         open={compareModal !== null}

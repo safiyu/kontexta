@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronRight, GitMerge, X, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { AppRail } from "@/components/layout/app-rail";
 import { toast } from "sonner";
 import type { ConflictRecord, ConflictStrategy } from "kxta-core";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -154,16 +155,19 @@ export function ConflictsClient() {
   }, [selected, mergedText, resolve]);
 
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-[var(--bg-secondary)] dark:bg-[var(--bg-primary)]">
-      <header className="sticky top-0 z-30 h-16 bg-[var(--bg-secondary)]/80 backdrop-blur-xl border-b border-[var(--border)] flex items-center px-6 gap-2">
+    <div className="h-screen overflow-hidden flex flex-col bg-[var(--bg-primary)]">
+      <header className="sticky top-0 z-30 h-14 bg-[var(--bg-secondary)]/85 backdrop-blur-xl border-b border-[var(--border)] flex items-center px-4 sm:px-6 gap-3 shrink-0">
         <div className="flex items-center gap-1.5 cursor-pointer" onClick={() => router.push("/")}>
-          <span className="text-sm text-[var(--text-secondary)] hover:text-amber-accent transition-colors">Home</span>
-          <ChevronRight className="w-4 h-4 text-[var(--muted)] opacity-40" aria-hidden />
-          <span className="text-sm font-bold text-amber-accent">Conflict Manager</span>
+          <span className="text-sm text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors">Home</span>
+          <ChevronRight className="w-3.5 h-3.5 text-[var(--muted)] opacity-50" aria-hidden />
+          <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--text-primary)]">
+            <GitMerge className="w-4 h-4 text-[var(--accent)]" aria-hidden />
+            Conflict Manager
+          </span>
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          <div className="flex rounded-md border border-[var(--border)] overflow-hidden">
+          <div className="flex rounded-lg border border-[var(--border)] overflow-hidden bg-[var(--bg-primary)]">
             {(["unresolved", "all"] as Filter[]).map((f) => (
               <button
                 key={f}
@@ -171,7 +175,7 @@ export function ConflictsClient() {
                 onClick={() => handleFilter(f)}
                 className={`px-3 h-8 text-xs font-medium capitalize transition-colors ${
                   filter === f
-                    ? "bg-amber-accent/15 text-amber-accent"
+                    ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -182,7 +186,7 @@ export function ConflictsClient() {
           <button
             type="button"
             onClick={() => router.push("/")}
-            className="btn btn-icon-md btn-outline"
+            className="btn btn-icon-sm btn-outline"
             aria-label="Close Conflict Manager and return to home"
             title="Close"
           >
@@ -191,49 +195,51 @@ export function ConflictsClient() {
         </div>
       </header>
 
-      <div className="flex-1 p-3 lg:p-4 flex gap-3 overflow-hidden">
-        {/* Conflict list */}
-        <aside className="w-80 shrink-0 floating-surface rounded-2xl shadow-2xl flex flex-col overflow-hidden relative">
-          <div className="absolute inset-0 border border-amber-accent/10 rounded-2xl pointer-events-none z-20" />
-          <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border)]">
-            <h2 className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">Conflicts</h2>
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-accent/15 text-amber-accent font-bold">
-              {unresolved} open
-            </span>
-          </div>
-          <ConflictList
-            conflicts={conflicts}
-            selectedGid={selectedGid}
-            onSelect={handleSelect}
-            loading={loading}
-            unresolvedCount={unresolved}
-            emptyTitle={filter === "unresolved" ? "No open conflicts" : "No conflicts"}
-            emptyHint="Files changed on another machine are forked here for review before they overwrite anything."
-          />
-        </aside>
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <AppRail unresolvedConflicts={unresolved} />
 
-        {/* Detail */}
-        <main className="flex-1 min-w-0 floating-surface rounded-2xl shadow-2xl relative flex flex-col overflow-hidden">
-          <div className="absolute inset-0 border border-amber-accent/10 rounded-2xl pointer-events-none z-20" />
-          {selected ? (
-            <ConflictDetail
-              conflict={selected}
-              diffView={diffView}
-              onDiffView={setDiffView}
-              mergedText={mergedText}
-              onMergedText={setMergedText}
-              busy={busy}
-              onResolve={requestResolve}
-              onApplyMerged={applyMerged}
+        <div className="flex-1 p-3 lg:p-4 flex gap-3 overflow-hidden min-w-0">
+          {/* Conflict list */}
+          <aside className="w-80 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] flex flex-col overflow-hidden relative">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border)]">
+              <h2 className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">Conflicts</h2>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-bold bp-keep-round">
+                {unresolved} open
+              </span>
+            </div>
+            <ConflictList
+              conflicts={conflicts}
+              selectedGid={selectedGid}
+              onSelect={handleSelect}
+              loading={loading}
+              unresolvedCount={unresolved}
+              emptyTitle={filter === "unresolved" ? "No open conflicts" : "No conflicts"}
+              emptyHint="Files changed on another machine are forked here for review before they overwrite anything."
             />
-          ) : (
-            <EmptyState
-              icon={<GitMerge className="w-6 h-6" />}
-              title="Select a conflict"
-              hint="Pick a file from the list to review the diff and resolve it."
-            />
-          )}
-        </main>
+          </aside>
+
+          {/* Detail */}
+          <main className="flex-1 min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] relative flex flex-col overflow-hidden">
+            {selected ? (
+              <ConflictDetail
+                conflict={selected}
+                diffView={diffView}
+                onDiffView={setDiffView}
+                mergedText={mergedText}
+                onMergedText={setMergedText}
+                busy={busy}
+                onResolve={requestResolve}
+                onApplyMerged={applyMerged}
+              />
+            ) : (
+              <EmptyState
+                icon={<GitMerge className="w-6 h-6" />}
+                title="Select a conflict"
+                hint="Pick a file from the list to review the diff and resolve it."
+              />
+            )}
+          </main>
+        </div>
       </div>
 
       <ConfirmDialog

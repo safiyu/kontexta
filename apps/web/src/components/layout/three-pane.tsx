@@ -18,6 +18,8 @@ interface ThreePaneProps {
   right: ReactNode;
   isPhone?: boolean;
   mobileTab?: "browse" | "files" | "read";
+  leftCollapsed?: boolean;
+  middleCollapsed?: boolean;
 }
 
 export function ThreePane({
@@ -27,6 +29,8 @@ export function ThreePane({
   right,
   isPhone = false,
   mobileTab = "files",
+  leftCollapsed = false,
+  middleCollapsed = false,
 }: ThreePaneProps) {
   const [leftWidth, setLeftWidth] = useState(DEFAULT_LEFT);
   const [middleWidth, setMiddleWidth] = useState(DEFAULT_MIDDLE);
@@ -78,28 +82,30 @@ export function ThreePane({
     draggingRef.current = null;
   };
 
-  const showLeftRail = !isPhone && isTablet && !!leftRail;
+  const showLeftRail = !isPhone && isTablet && !!leftRail && !leftCollapsed;
 
   return (
-    <div className="flex flex-1 min-h-0" onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+    <div className="flex flex-1 min-h-0 min-w-0" onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
       {showLeftRail ? (
         leftRail
       ) : (
         <>
           <div
-            style={isPhone ? undefined : { width: leftWidth }}
+            style={isPhone || leftCollapsed ? undefined : { width: leftWidth }}
             className={
               isPhone
                 ? mobileTab === "browse"
                   ? "flex-1 w-full h-full overflow-y-auto bg-[var(--bg-primary)] scrollbar-thin"
                   : "hidden"
-                : "shrink-0 h-full overflow-y-auto bg-[var(--bg-primary)] border-r border-[var(--border)] scrollbar-thin"
+                : leftCollapsed
+                  ? "hidden"
+                  : "shrink-0 h-full overflow-y-auto bg-[var(--bg-secondary)]/35 border-r border-[var(--border)] scrollbar-thin"
             }
             onScroll={(e) => e.stopPropagation()}
           >
             {left}
           </div>
-          {!isPhone && (
+          {!isPhone && !leftCollapsed && (
             <div
               onPointerDown={onPointerDown("left")}
               className="w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40 transition-colors z-10"
@@ -108,18 +114,20 @@ export function ThreePane({
         </>
       )}
       <div
-        style={isPhone ? undefined : { width: middleWidth }}
+        style={isPhone || middleCollapsed ? undefined : { width: middleWidth }}
         className={
           isPhone
             ? mobileTab === "files"
               ? "flex-1 w-full h-full overflow-y-auto bg-[var(--bg-primary)]"
               : "hidden"
-            : "shrink-0 h-full overflow-y-auto bg-[var(--bg-primary)] border-r border-[var(--border)]"
+            : middleCollapsed
+              ? "hidden"
+              : "shrink-0 h-full overflow-y-auto bg-[var(--bg-primary)] border-r border-[var(--border)]"
         }
       >
         {middle}
       </div>
-      {!isPhone && (
+      {!isPhone && !middleCollapsed && (
         <div
           onPointerDown={onPointerDown("middle")}
           className="w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40 transition-colors z-10"
@@ -131,19 +139,10 @@ export function ThreePane({
             ? mobileTab === "read"
               ? "flex-1 min-w-0 bg-[var(--bg-primary)] overflow-y-auto flex flex-col"
               : "hidden"
-            : "flex-1 min-w-0 bg-[var(--bg-secondary)] dark:bg-[var(--bg-primary)] p-3 lg:p-4 transition-all overflow-y-auto flex flex-col"
+            : "flex-1 min-w-0 bg-[var(--bg-primary)] overflow-y-auto flex flex-col"
         }
       >
-        <div
-          className={
-            isPhone
-              ? "flex-1 min-w-0 overflow-auto relative"
-              : "flex-1 min-w-0 overflow-auto floating-surface rounded-2xl shadow-2xl relative"
-          }
-        >
-          {!isPhone && (
-            <div className="absolute inset-0 pointer-events-none border border-amber-accent/10 rounded-2xl z-20" />
-          )}
+        <div className="flex-1 min-w-0 overflow-auto relative">
           {right}
         </div>
       </div>

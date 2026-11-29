@@ -23,6 +23,7 @@ import { isRootKnowledgeFolder, isJournalFile, isJournalFolder } from "@/lib/kb-
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { Breadcrumb, type BreadcrumbSegment } from "@/components/layout/breadcrumb";
 import { IconRail } from "@/components/layout/icon-rail";
+import { AppRail } from "@/components/layout/app-rail";
 
 const SearchDialog = dynamic(
   () => import("@/components/search/search-dialog").then((m) => m.SearchDialog),
@@ -65,6 +66,7 @@ type SortBy = "name" | "updated_at" | "created_at";
 
 const SHOW_JOURNAL_STORAGE_KEY = "kontexta:show-journal:v1";
 const RECENT_FILES_STORAGE_KEY = "kontexta:recent-files:v1";
+const FOCUS_MODE_STORAGE_KEY = "kontexta:focus-mode:v1";
 
 /** True once `flag` has ever been true (lets lazily-loaded dialogs mount on first open and stay mounted). */
 function useEverTrue(flag: boolean): boolean {
@@ -80,6 +82,8 @@ export default function HomePage() {
   const [docsOpen, setDocsOpen] = useState(false);
   const [docsTab, setDocsTab] = useState<DocsTab | undefined>(undefined);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardInitialStep, setWizardInitialStep] = useState(1);
+  const [welcomeRefreshKey, setWelcomeRefreshKey] = useState(0);
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [folderBucketPrefix, setFolderBucketPrefix] = useState<string | null>(null);
@@ -99,21 +103,30 @@ export default function HomePage() {
   const [sortBy, setSortBy] = useState<SortBy>("updated_at");
   const [folderRefreshKey, setFolderRefreshKey] = useState(0);
   const [showJournal, setShowJournal] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
   const [recentFileIds, setRecentFileIds] = useState<number[]>([]);
   const [mobileTab, setMobileTab] = useState<"browse" | "files" | "read">("files");
   const pendingDeepLinkRef = useRef<number | null>(null);
 
-  // On first-time setup (?setup=1) or graph deep-link (?file=ID), apply and clean URL.
+  // On first-time setup (?setup=1), configure (?configure=1), or graph deep-link (?file=ID), apply and clean URL.
   const searchParams = useSearchParams();
   useEffect(() => {
     const setupParam = searchParams.get("setup");
+    const configureParam = searchParams.get("configure");
     const fileParam = searchParams.get("file");
     let changed = false;
     const url = new URL(window.location.href);
 
     if (setupParam === "1") {
+      setWizardInitialStep(1);
       setWizardOpen(true);
       url.searchParams.delete("setup");
+      changed = true;
+    }
+
+    if (configureParam === "1") {
+      setDocsOpen(true);
+      url.searchParams.delete("configure");
       changed = true;
     }
 
@@ -139,11 +152,18 @@ export default function HomePage() {
   useEffect(() => {
     const storedSection = sessionStorage.getItem("selectedSection") as "projects" | "knowledge" | "favorites" | "tags" | null;
     const storedProjectId = sessionStorage.getItem("selectedProjectId");
-    if (storedSection) setSelectedSection(storedSection);
+    if (storedSection) {
+      setSelectedSection(storedSection);
+    } else {
+      setSelectedSection("knowledge");
+    }
     if (storedProjectId) setSelectedProjectId(Number(storedProjectId));
     try {
       if (localStorage.getItem(SHOW_JOURNAL_STORAGE_KEY) === "true") {
         setShowJournal(true);
+      }
+      if (localStorage.getItem(FOCUS_MODE_STORAGE_KEY) === "true") {
+        setFocusMode(true);
       }
       const rawRecent = localStorage.getItem(RECENT_FILES_STORAGE_KEY);
       if (rawRecent) {
@@ -498,7 +518,7 @@ export default function HomePage() {
       if (response.ok) {
         refreshAllFiles();
         setFolderRefreshKey((k) => k + 1);
-        setSelectedFileId(null);
+        setSelectedFileId((prev) => (prev === fileId ? null : prev));
         toast.success("File deleted");
       } else {
         const data = await response.json().catch(() => ({}));
@@ -584,17 +604,30 @@ export default function HomePage() {
     }
   };
 
+  const handleToggleFocus = useCallback(() => {
+    setFocusMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(FOCUS_MODE_STORAGE_KEY, String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+        e.preventDefault();
+        handleToggleFocus();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [handleToggleFocus]);
 
   const breadcrumbSegments: BreadcrumbSegment[] = useMemo(() => {
     const segs: BreadcrumbSegment[] = [];
@@ -665,9 +698,54 @@ export default function HomePage() {
     return out;
   }, [allFiles, recentFileIds, showJournal, knowledgeBasePath]);
 
+  const handleOpenProfile = useCallback(() => {
+    const profileFile = allFiles.find(
+      (f) => f.project_id === null && /(^|[\\/])knowledge[\\/]profile\.md$/i.test(f.path)
+    );
+    if (profileFile) {
+      if (profileFile.id !== selectedFileId && !guardDiscard(() => handleOpenProfile())) return;
+      syncFileContext(profileFile);
+      setSelectedFileId(profileFile.id);
+      setMobileTab("read");
+    } else {
+      setWizardInitialStep(3);
+      setWizardOpen(true);
+    }
+  }, [allFiles, selectedFileId, guardDiscard, syncFileContext]);
+
+  const projectFileCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const f of allFiles) {
+      if (f.project_id != null) {
+        counts[f.project_id] = (counts[f.project_id] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [allFiles]);
+
+  const selectedFileFavorite = useMemo(() => {
+    if (selectedFileId == null) return undefined;
+    return allFiles.find((f) => f.id === selectedFileId)?.favorite;
+  }, [allFiles, selectedFileId]);
+
+  const handleToggleFavorite = useCallback(async (fileId: number, next: boolean) => {
+    try {
+      const res = await fetch(`/api/files/${fileId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ favorite: next }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      refreshAllFiles();
+    } catch (e: any) {
+      toast.error(`Failed to update favorite: ${e?.message ?? "Network error"}`);
+    }
+  }, [refreshAllFiles]);
+
   const paletteCommands = useMemo<PaletteCommand[]>(
     () => [
       { id: "new-file", label: "New File", hint: "Create a KB or project note", onRun: () => setNewFileOpen(true) },
+      { id: "toggle-focus", label: focusMode ? "Exit Focus Mode" : "Toggle Focus Mode", hint: "Ctrl/Cmd+\\", onRun: handleToggleFocus },
       { id: "graph", label: "Open Knowledge Graph", hint: "/graph", onRun: () => router.push("/graph") },
       { id: "hygiene", label: "Knowledge Hygiene", hint: "/hygiene", onRun: () => router.push("/hygiene") },
       { id: "toggle-journal", label: showJournal ? "Hide Journal Files" : "Show Journal Files", hint: "Toggle agent journal visibility", onRun: handleToggleShowJournal },
@@ -678,7 +756,7 @@ export default function HomePage() {
       { id: "configure", label: "Configure Kontexta", hint: "Tools, Agents, Journal settings", onRun: () => setDocsOpen(true) },
       { id: "publish", label: "Publish Documentation", hint: "Build static HTML docs", onRun: () => { setPublishMode("publish"); setPublishOpen(true); } },
     ],
-    [showJournal, router, handleToggleShowJournal, handleRefresh]
+    [focusMode, handleToggleFocus, showJournal, router, handleToggleShowJournal, handleRefresh]
   );
 
   if (!hydrated) {
@@ -697,6 +775,7 @@ export default function HomePage() {
       knowledgeFolders={knowledgeFolders || []}
       projectBasePath={projectBasePath}
       knowledgeBasePath={knowledgeBasePath}
+      projectFileCounts={projectFileCounts}
       onSelectProject={handleSelectProject}
       onSelectKnowledge={handleSelectKnowledge}
       onSelectFavorites={handleSelectFavorites}
@@ -736,6 +815,8 @@ export default function HomePage() {
       onOnboarded={() => { refreshProjects(); refreshFiles(); }}
       refreshing={isRefreshing}
       onNewFile={() => setNewFileOpen(true)}
+      onToggleFavorite={handleToggleFavorite}
+      onDeleteFile={handleDeleteFile}
       showJournal={showJournal}
     />
   );
@@ -747,6 +828,16 @@ export default function HomePage() {
       onChanged={refreshAllFiles}
       onDirtyChange={setDirty}
       onNavigateToFile={(id) => handleSelectFile(id)}
+      allTags={tags}
+      onSelectTag={(t) => handleSelectTag(t)}
+      focusMode={focusMode}
+      onToggleFocus={handleToggleFocus}
+      recentFiles={recentFiles}
+      onNewFile={() => setNewFileOpen(true)}
+      onOpenProfile={handleOpenProfile}
+      unresolvedConflicts={unresolvedConflicts}
+      externalFavorite={selectedFileFavorite}
+      welcomeRefreshKey={welcomeRefreshKey}
     />
   );
 
@@ -758,20 +849,35 @@ export default function HomePage() {
         onConfigure={() => setDocsOpen(true)}
         onPublish={() => { setPublishMode("publish"); setPublishOpen(true); }}
         onViewPublished={() => window.open('/api/publish/html', '_blank')}
+        onNewFile={() => setNewFileOpen(true)}
+        focusMode={focusMode}
+        onToggleFocus={handleToggleFocus}
         unresolvedConflicts={unresolvedConflicts}
       />
       <Breadcrumb segments={breadcrumbSegments} />
       {discardDialog}
       <HooksBanner onOpen={() => { setDocsTab("agents"); setDocsOpen(true); }} />
 
-      <ThreePane
-        isPhone={isPhone}
-        mobileTab={mobileTab}
-        leftRail={<IconRail items={railItems} footer={railFooter} unresolvedConflicts={unresolvedConflicts} />}
-        left={folderTreeEl}
-        middle={fileListEl}
-        right={contentPaneEl}
-      />
+      <div className="flex flex-1 min-h-0">
+        <AppRail
+          unresolvedConflicts={unresolvedConflicts}
+          onConfigure={() => setDocsOpen(true)}
+          onLock={async () => {
+            await fetch("/api/auth/logout", { method: "POST" });
+            router.push("/login");
+          }}
+        />
+        <ThreePane
+          isPhone={isPhone}
+          mobileTab={mobileTab}
+          leftCollapsed={focusMode}
+          middleCollapsed={focusMode}
+          leftRail={<IconRail items={railItems} footer={railFooter} unresolvedConflicts={unresolvedConflicts} />}
+          left={folderTreeEl}
+          middle={fileListEl}
+          right={contentPaneEl}
+        />
+      </div>
 
       {isPhone && (
         <nav
@@ -841,9 +947,14 @@ export default function HomePage() {
       {wizardOpen && (
         <FirstRunWizard
           open
-          onClose={() => setWizardOpen(false)}
+          initialStep={wizardInitialStep}
+          onClose={() => { setWizardOpen(false); setWizardInitialStep(1); }}
           projects={projects}
-          onSaved={refreshProjects}
+          onSaved={() => {
+            refreshProjects();
+            refreshAllFiles();
+            setWelcomeRefreshKey((k) => k + 1);
+          }}
         />
       )}
 

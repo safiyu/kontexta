@@ -1,18 +1,29 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
-import { AlertTriangle, Search } from "lucide-react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import {
+  AlertTriangle,
+  Columns2,
+  Eye,
+  History as HistoryIcon,
+  ListTree,
+  Maximize2,
+  Minimize2,
+  Pencil,
+  Search,
+} from "lucide-react";
 import { toast } from "sonner";
-import { MarkdownViewer } from "./markdown-viewer";
+import { MarkdownViewer, createHeadingSlugger } from "./markdown-viewer";
 import { MermaidViewer } from "./mermaid-viewer";
 import { HtmlViewer } from "./html-viewer";
 import { HtmlEditor } from "./html-editor";
 import { MarkdownEditor } from "./markdown-editor";
 import { ProfileEditor } from "./profile-editor";
-import { WelcomeBanner } from "./welcome-banner";
+import { WelcomeBanner, type WelcomeRecentFile } from "./welcome-banner";
 import { BacklinksPanel } from "./backlinks-panel";
 import { DeleteConfirmDialog } from "./delete-confirm-dialog";
 import { GitErrorDialog } from "./git-error-dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
 
@@ -69,15 +80,19 @@ const StarIcon = ({ filled, className }: { filled: boolean; className?: string }
 interface ContentPaneProps {
   fileId: number | null;
   onDelete: (id: number) => Promise<void>;
-  // Notify parent after favorite/tag mutations so views derived from the
-  // global file list (e.g. the Favorites section) see fresh state instead
-  // of waiting for an unrelated watcher event.
   onChanged?: () => void;
-  // Lets the parent guard navigation handlers against discarding
-  // in-progress edits (window.confirm before clearing selectedFileId).
   onDirtyChange?: (key: string, dirty: boolean) => void;
-  // Set from the parent so intra-pane navigation (backlinks click) can update selectedFileId.
   onNavigateToFile?: (id: number) => void;
+  allTags?: Array<{ id: number; name: string; count: number }>;
+  onSelectTag?: (tag: string) => void;
+  focusMode?: boolean;
+  onToggleFocus?: () => void;
+  recentFiles?: WelcomeRecentFile[];
+  onNewFile?: () => void;
+  onOpenProfile?: () => void;
+  unresolvedConflicts?: number;
+  externalFavorite?: boolean;
+  welcomeRefreshKey?: number;
 }
 
 interface LoadError {
@@ -87,13 +102,36 @@ interface LoadError {
   path?: string;
 }
 
-export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavigateToFile }: ContentPaneProps) {
+type PaneMode = "view" | "edit" | "split" | "history";
+
+export function ContentPane({
+  fileId,
+  onDelete,
+  onChanged,
+  onDirtyChange,
+  onNavigateToFile,
+  allTags = [],
+  onSelectTag,
+  focusMode = false,
+  onToggleFocus,
+  recentFiles = [],
+  onNewFile,
+  onOpenProfile,
+  unresolvedConflicts = 0,
+  externalFavorite,
+  welcomeRefreshKey = 0,
+}: ContentPaneProps) {
   const [file, setFile] = useState<File | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [editing, setEditing] = useState(false);
+  const [editorLayout, setEditorLayout] = useState<"edit" | "split">("edit");
   const [viewHistory, setViewHistory] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
   const [fetchingHistory, setFetchingHistory] = useState(false);
+  const [diffByHash, setDiffByHash] = useState<Record<string, { loading: boolean; diff?: string; error?: string }>>({});
+  const [expandedDiffHash, setExpandedDiffHash] = useState<string | null>(null);
+  const [pendingModeSwitch, setPendingModeSwitch] = useState<"view" | "history" | null>(null);
+
   const [editContent, setEditContent] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -107,6 +145,17 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
   const [removingOrphan, setRemovingOrphan] = useState(false);
   const [editHtmlOpen, setEditHtmlOpen] = useState(false);
 
+  const [tagDraft, setTagDraft] = useState("");
+  const [tagFocused, setTagFocused] = useState(false);
+  const [tocOpen, setTocOpen] = useState(false);
+  const tocRef = useRef<HTMLDivElement>(null);
+  const savingRef = useRef(false);
+
+  useEffect(() => {
+    if (externalFavorite === undefined) return;
+    setFile((prev) => (prev && prev.favorite !== externalFavorite ? { ...prev, favorite: externalFavorite } : prev));
+  }, [externalFavorite]);
+
   const baseFilename = () => (file?.title || "untitled").replace(/\.(md|mmd|html)$/i, "");
 
   const handleExportMarkdown = () => {
@@ -117,11 +166,6 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
 
   const handleExportText = async () => {
     if (!file) return;
-    // strip-markdown's defaults delete code blocks and tables entirely
-    // (not just their syntax): `keep` preserves the underlying content;
-    // `tableCell` needs its own entry since it has a separate default
-    // handler independent of `table`. remark-gfm is required for both
-    // parsing and re-stringifying GFM tables correctly.
     const [
       { unified },
       { default: remarkParse },
@@ -148,6 +192,8 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
   const isHtmlFile = !!file?.path.endsWith(".html");
+  const isMermaidFile = !!file?.path.endsWith(".mmd");
+  const isMarkdownFile = !!file && !isHtmlFile && !isMermaidFile;
 
   const downloadFromEndpoint = async (endpoint: string, fallbackName: string, kindLabel: string, setBusy: (b: boolean) => void) => {
     setBusy(true);
@@ -161,8 +207,6 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
           const parsed = JSON.parse(text);
           if (parsed?.error) message = parsed.error;
         } catch {
-          // Response wasn't JSON (e.g. a framework error page): log the
-          // raw body so it's still visible for debugging.
           console.error(`[export-${kindLabel}] non-JSON error response:`, text);
         }
         toast.error(message, { id: toastId });
@@ -219,31 +263,33 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
     }
   };
 
-  // Mirrors the fileId PROP (not the loaded file?.id) so async handlers
-  // detect navigation as soon as it happens, not after the new file's
-  // GET resolves. Using file?.id leaves a window between click-on-B and
-  // B's fetch landing where the ref still points at A: during which a
-  // stale handler for A can sneak its result through the equality check.
   const fileIdRef = useRef<number | null>(fileId);
   useEffect(() => { fileIdRef.current = fileId; }, [fileId]);
 
-  // Keep onDirtyChange in a ref so the dirty-state effect can call the latest
-  // callback without listing it as a dependency. Parents commonly pass an
-  // inline arrow (`(d) => { ref.current = d }`), which would otherwise cause
-  // the cleanup-only effect below to fire on every parent render and flip the
-  // flag to false mid-edit.
   const onDirtyChangeRef = useRef(onDirtyChange);
   useEffect(() => { onDirtyChangeRef.current = onDirtyChange; }, [onDirtyChange]);
 
   const [htmlEditorDirty, setHtmlEditorDirty] = useState(false);
+  const isEditorDirty = editing && file != null && editContent !== file.content;
 
   useEffect(() => {
-    const dirty = (editing && file != null && editContent !== file.content) || (editHtmlOpen && htmlEditorDirty);
+    const dirty = isEditorDirty || (editHtmlOpen && htmlEditorDirty);
     const key = `file:${fileId}`;
     onDirtyChangeRef.current?.(key, dirty);
     return () => onDirtyChangeRef.current?.(key, false);
-  }, [fileId, editing, editContent, file?.content, editHtmlOpen, htmlEditorDirty]);
+  }, [fileId, isEditorDirty, editHtmlOpen, htmlEditorDirty]);
   const reportProfileDirty = useCallback((dirty: boolean) => onDirtyChangeRef.current?.("profile", dirty), []);
+
+  useEffect(() => {
+    if (!tocOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (tocRef.current && !tocRef.current.contains(e.target as Node)) {
+        setTocOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [tocOpen]);
 
   useEffect(() => {
     if (fileId === null) {
@@ -254,10 +300,13 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
       return;
     }
 
-    // Navigating away must drop any editor left open on the previous file.
     setEditing(false);
     setViewHistory(false);
     setEditHtmlOpen(false);
+    setExpandedDiffHash(null);
+    setDiffByHash({});
+    setTocOpen(false);
+    setTagDraft("");
 
     const controller = new AbortController();
     const fetchFile = async () => {
@@ -272,10 +321,6 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
           setFile(data);
           setEditContent(data.content);
         } else {
-          // Surface the error instead of silently no-op'ing: otherwise a
-          // click on a file whose row points at a missing disk path just
-          // does nothing, and the user can't tell whether the click
-          // registered or the file is broken.
           let body: any = null;
           try { body = await response.json(); } catch {}
           if (fileIdRef.current !== fileId) return;
@@ -306,6 +351,37 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
     return () => controller.abort();
   }, [fileId]);
 
+  const headings = useMemo(() => {
+    if (!isMarkdownFile || !file?.content) return [];
+    const lines = file.content.split("\n");
+    const items: Array<{ level: number; text: string; id: string }> = [];
+    const slugger = createHeadingSlugger();
+    let inFence = false;
+    for (const line of lines) {
+      if (/^```/.test(line.trim())) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence) continue;
+      const m = /^(#{1,3})\s+(.+?)\s*$/.exec(line);
+      if (m) {
+        const text = m[2].replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*_`~]/g, "").trim();
+        const id = slugger(text);
+        if (text && id) items.push({ level: m[1].length, text, id });
+      }
+    }
+    return items;
+  }, [isMarkdownFile, file?.content]);
+
+  const tagSuggestions = useMemo(() => {
+    if (!file) return [];
+    const existing = new Set(file.tags ?? []);
+    const q = tagDraft.trim().toLowerCase();
+    return allTags
+      .filter((t) => !existing.has(t.name) && (!q || t.name.toLowerCase().includes(q)))
+      .slice(0, 6);
+  }, [allTags, file, tagDraft]);
+
   const [changingKind, setChangingKind] = useState(false);
   const handleChangeKind = async (kind: "dictionary" | "note") => {
     if (!file || changingKind) return;
@@ -323,7 +399,6 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
         return;
       }
       const updated = await res.json();
-      // Local optimistic update: path and content_class change, id stays the same.
       setFile((prev) => (prev ? { ...prev, path: updated.path, content_class: updated.content_class ?? null } : prev));
       onChanged?.();
       toast.success(`Moved to ${kind === "dictionary" ? "dictionary" : "notes"}`);
@@ -366,6 +441,8 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
     if (!fileId) return;
     const issuedFor = fileId;
     setFetchingHistory(true);
+    setExpandedDiffHash(null);
+    setDiffByHash({});
     try {
       const response = await fetch(`/api/files/${fileId}/history`);
       if (response.ok) {
@@ -377,6 +454,31 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
       console.error("Failed to fetch history:", error);
     } finally {
       if (fileIdRef.current === issuedFor) setFetchingHistory(false);
+    }
+  };
+
+  const toggleDiffPreview = async (hash: string) => {
+    if (!fileId) return;
+    if (expandedDiffHash === hash) {
+      setExpandedDiffHash(null);
+      return;
+    }
+    const issuedFor = fileId;
+    setExpandedDiffHash(hash);
+    if (diffByHash[hash]?.diff !== undefined || diffByHash[hash]?.loading) return;
+    setDiffByHash((prev) => ({ ...prev, [hash]: { loading: true } }));
+    try {
+      const res = await fetch(`/api/files/${issuedFor}/history/diff?hash=${encodeURIComponent(hash)}`);
+      const data = await res.json().catch(() => ({}));
+      if (fileIdRef.current !== issuedFor) return;
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      setDiffByHash((prev) => ({ ...prev, [hash]: { loading: false, diff: data.diff ?? "" } }));
+    } catch (e: any) {
+      if (fileIdRef.current !== issuedFor) return;
+      setDiffByHash((prev) => ({
+        ...prev,
+        [hash]: { loading: false, error: e?.message ?? "Failed to load diff" },
+      }));
     }
   };
 
@@ -395,6 +497,8 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
         setFile((prev) => (prev && prev.id === issuedFor ? { ...prev, content: data.content } : prev));
         setEditContent(data.content);
         setViewHistory(false);
+        setExpandedDiffHash(null);
+        setDiffByHash({});
         toast.success("Restored from history");
       } else {
         const body = await response.json().catch(() => ({}));
@@ -405,9 +509,13 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
     }
   };
 
-  const handleEdit = () => {
-    setEditing(true);
-    setEditContent(file?.content || "");
+  const handleEdit = (layout: "edit" | "split" = "edit") => {
+    setEditorLayout(layout);
+    setViewHistory(false);
+    if (!editing) {
+      setEditContent(file?.content || "");
+      setEditing(true);
+    }
   };
 
   const handleCancel = () => {
@@ -415,12 +523,29 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
     setEditContent(file?.content || "");
   };
 
+  const applyModeSwitch = (target: "view" | "history") => {
+    setEditing(false);
+    setEditContent(file?.content || "");
+    setViewHistory(target === "history");
+    if (target === "history") void fetchHistory();
+  };
+
+  const requestMode = (mode: PaneMode) => {
+    if (mode === "edit" || mode === "split") {
+      handleEdit(mode);
+      return;
+    }
+    if (isEditorDirty) {
+      setPendingModeSwitch(mode);
+      return;
+    }
+    applyModeSwitch(mode);
+  };
+
   const handleSave = async () => {
-    if (!file) return;
-    // Capture the id at handler entry: if the user navigates to a
-    // different file mid-save, the response from the OLD file's PUT must
-    // not clobber the NEW file's content state.
+    if (!file || savingRef.current) return;
     const savingFileId = file.id;
+    savingRef.current = true;
 
     try {
       setSaving(true);
@@ -431,10 +556,6 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
         },
         body: JSON.stringify({
           content: editContent,
-          // Optimistic-concurrency precondition. Server 409s if the row
-          // was touched (by another tab or a watcher event) since we
-          // loaded it; the catch block below pulls the fresh content so
-          // the user can decide what to keep instead of silently clobbering.
           expected_updated_at: file.updated_at,
         }),
       });
@@ -449,6 +570,8 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
         }
         setFile(updatedFile);
         setEditing(false);
+        setExpandedDiffHash(null);
+        setDiffByHash({});
         toast.success("Saved");
         if (updatedFile.git_warning) {
           setGitErrorTitle("Git commit failed");
@@ -457,9 +580,6 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
           setGitErrorOpen(true);
         }
       } else if (response.status === 409) {
-        // Conflict: refresh the underlying file so the user sees the
-        // newer disk content and decides whether to overwrite. Their
-        // unsaved edits stay in editContent.
         let serverContent: string | undefined;
         let serverUpdatedAt: string | undefined;
         try {
@@ -497,7 +617,34 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
         setGitErrorOpen(true);
       }
     } finally {
+      savingRef.current = false;
       if (fileIdRef.current === savingFileId) setSaving(false);
+    }
+  };
+
+  const addTag = async (rawTag: string) => {
+    if (!file) return;
+    const tag = rawTag.trim().toLowerCase().replace(/\s+/g, "-");
+    if (!tag || file.tags.includes(tag)) {
+      setTagDraft("");
+      return;
+    }
+    const targetId = file.id;
+    const original = file.tags;
+    const next = [...original, tag];
+    setFile((prev) => (prev && prev.id === targetId ? { ...prev, tags: next } : prev));
+    setTagDraft("");
+    try {
+      const res = await fetch(`/api/files/${targetId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tags: next }),
+      });
+      if (!res.ok) throw new Error("PATCH failed");
+      onChanged?.();
+    } catch (err: any) {
+      setFile((prev) => (prev && prev.id === targetId ? { ...prev, tags: original } : prev));
+      toast.error(`Failed to add tag: ${err?.message ?? "Network error"}`);
     }
   };
 
@@ -514,8 +661,16 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
   };
 
   if (!fileId) {
-    // Empty state = the daily briefing (matches what the MCP server hands the agent).
-    return <WelcomeBanner />;
+    return (
+      <WelcomeBanner
+        key={welcomeRefreshKey}
+        recentFiles={recentFiles}
+        onSelectFile={onNavigateToFile}
+        onNewFile={onNewFile}
+        onOpenProfile={onOpenProfile}
+        unresolvedConflicts={unresolvedConflicts}
+      />
+    );
   }
 
   if (loading) {
@@ -537,10 +692,6 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
   }
 
   if (!file) {
-    // Specific UX for each failure mode so the user knows whether to:
-    //  - Remove the orphan row (disk file vanished out from under the index)
-    //  - Refresh / retry (transient HTTP / network)
-    //  - Live with it (row truly missing: likely a stale selection)
     if (loadError?.kind === "disk_missing") {
       return (
         <div className="h-full flex flex-col items-center justify-center text-[var(--text-secondary)] gap-4 animate-fade-in p-8">
@@ -549,7 +700,7 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
             <p className="text-lg font-bold text-[var(--text-primary)]">File is missing on disk</p>
             <p className="text-sm font-medium text-[var(--text-secondary)] mt-2">
               The index still has a row for this file, but the file at the path below no longer exists.
-              This usually happens when the file was deleted while the watcher wasn't running.
+              This usually happens when the file was deleted while the watcher wasn&apos;t running.
             </p>
             {loadError.path && (
               <pre className="mt-3 p-2 bg-[var(--bg-tertiary)] text-[var(--text-primary)] text-xs overflow-x-auto rounded">
@@ -558,7 +709,7 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
             )}
             <button
               type="button"
-              className="btn btn-sm mt-4"
+              className="btn btn-sm btn-primary mt-4"
               onClick={handleRemoveOrphanFromIndex}
               disabled={removingOrphan}
             >
@@ -594,9 +745,7 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
     );
   }
 
-  // profile.md gets a dedicated structured editor: matches the 6-section shape enforced server-side.
   const posixPath = file.path.replace(/\\/g, "/");
-  // Only the KB's canonical profile.md: a project file with the same suffix must not hijack the ProfileEditor.
   const isKbProfile = file.project_id === null && /(^|\/)knowledge\/profile\.md$/.test(posixPath);
   if (isKbProfile) {
     return (
@@ -606,48 +755,69 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
     );
   }
 
-  // Only the KB's auto-generated publish buckets are read-only: a project's own `publish/` folder stays editable.
   const inPublishFolder = file.project_id === null && /\/knowledge\/(html|knowledge)\/publish\//.test(posixPath);
+  const canEditInline = !isHtmlFile && !inPublishFolder;
+  const currentMode: PaneMode = editing ? editorLayout : viewHistory ? "history" : "view";
+
+  const modes: Array<{ id: PaneMode; label: string; icon: React.ReactNode }> = [
+    { id: "view", label: "Read", icon: <Eye className="w-3.5 h-3.5" aria-hidden /> },
+    ...(canEditInline
+      ? [
+          { id: "edit" as const, label: "Edit", icon: <Pencil className="w-3.5 h-3.5" aria-hidden /> },
+          ...(!isMermaidFile
+            ? [{ id: "split" as const, label: "Split", icon: <Columns2 className="w-3.5 h-3.5" aria-hidden /> }]
+            : []),
+        ]
+      : []),
+    { id: "history", label: "History", icon: <HistoryIcon className="w-3.5 h-3.5" aria-hidden /> },
+  ];
+
   return (
     <div key={fileId} className="h-full flex flex-col animate-fade-in">
-      <div className="h-10 px-4 border-b border-[var(--border)] flex items-center gap-4 text-[14px] sticky top-0 bg-[var(--bg-primary)] z-10">
-        {(["view", "edit", "history"] as const)
-          .filter((mode) => mode !== "edit" || (!file.path.endsWith(".html") && !inPublishFolder))
-          .map((mode) => {
-            const active =
-              (mode === "view" && !editing && !viewHistory) ||
-              (mode === "edit" && editing) ||
-              (mode === "history" && viewHistory);
-            const onTabClick = () => {
-              if (mode === "edit") {
-                if (!editing) handleEdit();
-                return;
-              }
-              // Switching away from edit cancels in-progress edits.
-              if (editing) handleCancel();
-              setViewHistory(mode === "history");
-              if (mode === "history") fetchHistory();
-            };
+      <div className="min-h-11 px-4 py-1.5 border-b border-[var(--border)] flex flex-wrap items-center gap-2.5 text-[13px] sticky top-0 bg-[var(--bg-primary)]/95 backdrop-blur-md z-10">
+        <div
+          role="tablist"
+          aria-label="Document view mode"
+          className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)]/70 p-0.5 gap-0.5"
+        >
+          {modes.map((m) => {
+            const active = currentMode === m.id;
+            const showDot = (m.id === "edit" || m.id === "split") && isEditorDirty;
             return (
               <button
-                key={mode}
-                onClick={onTabClick}
-                className={`btn btn-sm -mb-px py-2 border-b-2 transition-colors ${
-                  active ? "border-[var(--accent)]" : ""
+                key={m.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => requestMode(m.id)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+                  active
+                    ? "bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm font-semibold"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {mode[0].toUpperCase() + mode.slice(1)}
+                {m.icon}
+                <span>{m.label}</span>
+                {showDot && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] bp-keep-round" title="Unsaved changes" />
+                )}
               </button>
             );
           })}
+        </div>
+
         {inPublishFolder && (
-          <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-accent/10 border border-amber-accent/30 text-[10px] text-[var(--text-primary)] uppercase tracking-wider font-bold" title="Regenerated on publish">
+          <span
+            className="inline-flex items-center px-2 py-0.5 rounded-md bg-[var(--accent-soft)] border border-[var(--border-strong)] text-[10px] text-[var(--text-primary)] uppercase tracking-wider font-bold"
+            title="Regenerated on publish"
+          >
             Read-only
           </span>
         )}
+
         {file.project_id === null && /\/knowledge\/knowledge\/(dictionary|notes|urlclips)\//.test(posixPath) && (
           <div
-            className={`inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--bg-secondary)] p-0.5 text-[10px] transition-opacity ${changingKind ? "opacity-60" : ""}`}
+            className={`inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--bg-secondary)] p-0.5 text-[10px] transition-opacity bp-keep-round ${changingKind ? "opacity-60" : ""}`}
             role="group"
             aria-label="Content class"
           >
@@ -656,7 +826,7 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
               onClick={() => handleChangeKind("dictionary")}
               disabled={changingKind || file.content_class === "dictionary"}
               aria-pressed={file.content_class === "dictionary"}
-              className={`px-2.5 py-0.5 rounded-full uppercase tracking-wider font-bold transition-all ${
+              className={`px-2.5 py-0.5 rounded-full uppercase tracking-wider font-bold transition-all bp-keep-round ${
                 file.content_class === "dictionary"
                   ? "bg-amber-accent text-[var(--bg-primary)] cursor-default"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
@@ -670,7 +840,7 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
               onClick={() => handleChangeKind("note")}
               disabled={changingKind || file.content_class === "note"}
               aria-pressed={file.content_class === "note"}
-              className={`px-2.5 py-0.5 rounded-full uppercase tracking-wider font-bold transition-all ${
+              className={`px-2.5 py-0.5 rounded-full uppercase tracking-wider font-bold transition-all bp-keep-round ${
                 file.content_class === "note"
                   ? "bg-amber-accent text-[var(--bg-primary)] cursor-default"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
@@ -681,67 +851,124 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
             </button>
           </div>
         )}
-        <div className="ml-auto flex items-center gap-3 text-[12px] text-[var(--text-secondary)] font-mono">
+
+        <div className="ml-auto flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
           {editing ? (
             <>
               <button
-                onClick={handleSave}
-                disabled={saving}
-                className="btn btn-md"
-              >
-                {saving ? "Saving..." : "Save"}
-              </button>
-              <button
+                type="button"
                 onClick={handleCancel}
                 disabled={saving}
-                className="btn btn-md"
+                className="btn btn-sm btn-outline"
               >
                 Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                className="btn btn-sm btn-primary"
+                title="Save changes (Ctrl/Cmd+S)"
+              >
+                {saving ? "Saving..." : "Save"}
               </button>
             </>
           ) : (
             <>
-              {file?.updated_at && <span>edited {formatRelative(file.updated_at)}</span>}
-              {file?.content && (
-                <>
-                  <span className="text-[var(--border)]">·</span>
-                  <span title={`~${Math.max(1, Math.ceil(file.content.length / 4)).toLocaleString()} tokens (heuristic: chars/4)`}>
-                    ~{formatTokens(Math.max(1, Math.ceil(file.content.length / 4)))} tok
-                  </span>
-                </>
+              <span className="hidden sm:inline font-mono text-[11px] text-[var(--text-tertiary)] mr-1">
+                {file?.updated_at && `edited ${formatRelative(file.updated_at)}`}
+                {file?.content && (
+                  <>
+                    {" · "}
+                    <span title={`~${Math.max(1, Math.ceil(file.content.length / 4)).toLocaleString()} tokens (heuristic: chars/4)`}>
+                      ~{formatTokens(Math.max(1, Math.ceil(file.content.length / 4)))} tok
+                    </span>
+                  </>
+                )}
+              </span>
+
+              {headings.length >= 2 && !viewHistory && (
+                <div className="relative" ref={tocRef}>
+                  <button
+                    type="button"
+                    onClick={() => setTocOpen((v) => !v)}
+                    className={`btn btn-icon-sm ${tocOpen ? "bg-[var(--accent-soft)] text-[var(--accent)]" : ""}`}
+                    aria-label="Table of contents"
+                    title="Document outline"
+                  >
+                    <ListTree className="w-4 h-4" aria-hidden />
+                  </button>
+                  {tocOpen && (
+                    <div className="absolute right-0 top-full mt-1.5 w-64 max-h-72 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] shadow-xl p-1.5 z-40 animate-scale-in">
+                      <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
+                        Outline
+                      </div>
+                      {headings.map((h, i) => (
+                        <button
+                          key={`${h.id}-${i}`}
+                          type="button"
+                          onClick={() => {
+                            document.getElementById(h.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                            setTocOpen(false);
+                          }}
+                          style={{ paddingLeft: `${(h.level - 1) * 10 + 10}px` }}
+                          className="w-full text-left py-1.5 pr-2.5 rounded-md text-xs text-[var(--text-secondary)] hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] truncate transition-colors"
+                        >
+                          {h.text}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
+
+              {onToggleFocus && (
+                <button
+                  type="button"
+                  onClick={onToggleFocus}
+                  className="hidden md:inline-flex btn btn-icon-sm"
+                  aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"}
+                  title={focusMode ? "Exit focus mode (Ctrl/Cmd+\\)" : "Focus mode (Ctrl/Cmd+\\)"}
+                >
+                  {focusMode ? <Minimize2 className="w-4 h-4" aria-hidden /> : <Maximize2 className="w-4 h-4" aria-hidden />}
+                </button>
+              )}
+
               <button
+                type="button"
                 onClick={handleRefresh}
                 disabled={refreshing}
-                className="btn btn-md"
+                className="btn btn-icon-sm"
                 aria-label="Refresh file"
                 title="Refresh file content"
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 opacity-70 ${refreshing ? "animate-spin" : ""}`}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`}>
                   <path d="M21 2v6h-6"></path>
                   <path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path>
                   <path d="M3 22v-6h6"></path>
                   <path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path>
                 </svg>
               </button>
+
               {file.path.endsWith(".html") && !inPublishFolder && (
                 <button
                   type="button"
                   onClick={() => setEditHtmlOpen(true)}
-                  className="btn btn-md"
+                  className="btn btn-icon-sm"
                   aria-label="Edit HTML source"
                   title="Edit HTML source"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 opacity-70">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
                     <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />
                   </svg>
                 </button>
               )}
+
               <button
+                type="button"
                 onClick={async () => {
                   if (!file) return;
                   const next = !file.favorite;
-                  // Optimistic update.
                   setFile({ ...file, favorite: next });
                   try {
                     const res = await fetch(`/api/files/${file.id}`, {
@@ -752,29 +979,30 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
                     if (!res.ok) throw new Error("PATCH failed");
                     onChanged?.();
                   } catch (e: any) {
-                    // Roll back optimistic toggle.
                     setFile({ ...file, favorite: !next });
                     toast.error(`Failed to update favorite: ${e?.message ?? "Network error"}`);
                   }
                 }}
-                className="btn btn-md"
+                className="btn btn-icon-sm"
                 aria-label={file?.favorite ? "Unfavorite" : "Favorite"}
                 title={file?.favorite ? "Remove from favorites" : "Add to favorites"}
               >
                 <StarIcon
                   filled={!!file?.favorite}
-                  className={`w-4 h-4 ${file?.favorite ? "text-amber-accent" : "opacity-60"}`}
+                  className={`w-4 h-4 ${file?.favorite ? "text-amber-accent" : "opacity-70"}`}
                 />
               </button>
+
               <DropdownMenu
                 trigger={
                   <button
+                    type="button"
                     disabled={exportingPdf || exportingPng}
-                    className="btn btn-md"
+                    className="btn btn-icon-sm"
                     aria-label="Export file"
                     title={exportingPdf ? "Generating PDF…" : exportingPng ? "Generating PNG…" : "Export file"}
                   >
-                    <DownloadIcon className={`w-4 h-4 opacity-70 ${exportingPdf || exportingPng ? "animate-pulse" : ""}`} />
+                    <DownloadIcon className={`w-4 h-4 ${exportingPdf || exportingPng ? "animate-pulse" : ""}`} />
                   </button>
                 }
                 items={
@@ -790,13 +1018,15 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
                       ]
                 }
               />
+
               <button
+                type="button"
                 onClick={() => setDeleteDialogOpen(true)}
-                className="btn btn-md btn-destructive"
+                className="btn btn-icon-sm btn-destructive"
                 aria-label="Delete file"
                 title="Delete file"
               >
-                <TrashIcon className="w-4 h-4 opacity-70" />
+                <TrashIcon className="w-4 h-4" />
               </button>
             </>
           )}
@@ -804,25 +1034,37 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
       </div>
 
       {!editing && !viewHistory && (
-        <div className="px-4 py-2 border-b border-[var(--border)] flex flex-wrap items-center gap-2 text-[12px]">
-          <span className="text-[var(--text-secondary)] uppercase tracking-wider text-[10px] font-bold">Tags</span>
+        <div className="px-4 py-2 border-b border-[var(--border)] flex flex-wrap items-center gap-2 text-[12px] bg-[var(--bg-secondary)]/25">
+          <span className="text-[var(--text-tertiary)] uppercase tracking-wider text-[10px] font-bold">Tags</span>
           {(file?.tags ?? []).map((t) => (
             <span
               key={t}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-accent/10 border border-amber-accent/30 text-[var(--text-primary)]"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--accent-soft)] border border-[var(--border-strong)] text-[var(--text-primary)]"
             >
-              {t}
+              {onSelectTag ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectTag(t)}
+                  className="hover:text-[var(--accent)] transition-colors"
+                  title={`Filter files tagged "${t}"`}
+                >
+                  {t}
+                </button>
+              ) : (
+                <span>{t}</span>
+              )}
               <button
+                type="button"
                 aria-label={`Remove tag ${t}`}
                 title={`Remove tag ${t}`}
                 onClick={async () => {
                   if (!file) return;
-                  const fileId = file.id;
+                  const targetId = file.id;
                   const original = file.tags;
                   const next = original.filter((x) => x !== t);
-                  setFile((prev) => (prev && prev.id === fileId ? { ...prev, tags: next } : prev));
+                  setFile((prev) => (prev && prev.id === targetId ? { ...prev, tags: next } : prev));
                   try {
-                    const res = await fetch(`/api/files/${fileId}`, {
+                    const res = await fetch(`/api/files/${targetId}`, {
                       method: "PATCH",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ tags: next }),
@@ -830,64 +1072,72 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
                     if (!res.ok) throw new Error("PATCH failed");
                     onChanged?.();
                   } catch (e: any) {
-                    setFile((prev) => (prev && prev.id === fileId ? { ...prev, tags: original } : prev));
+                    setFile((prev) => (prev && prev.id === targetId ? { ...prev, tags: original } : prev));
                     toast.error(`Failed to remove tag: ${e?.message ?? "Network error"}`);
                   }
                 }}
-                className="text-[var(--text-secondary)] hover:text-[var(--danger)]"
+                className="text-[var(--text-secondary)] hover:text-[var(--danger)] leading-none"
               >
                 ×
               </button>
             </span>
           ))}
-          <input
-            type="text"
-            placeholder="add tag…"
-            className="bg-transparent border-b border-transparent focus:border-amber-accent/40 outline-none px-1 py-0.5 w-24"
-            onKeyDown={async (e) => {
-              if (e.key !== "Enter" || !file) return;
-              const raw = (e.currentTarget.value || "").trim();
-              if (!raw) return;
-              const tag = raw.toLowerCase().replace(/\s+/g, "-");
-              if (file.tags.includes(tag)) {
-                e.currentTarget.value = "";
-                return;
-              }
-              const fileId = file.id;
-              const original = file.tags;
-              const next = [...original, tag];
-              setFile((prev) => (prev && prev.id === fileId ? { ...prev, tags: next } : prev));
-              e.currentTarget.value = "";
-              try {
-                const res = await fetch(`/api/files/${fileId}`, {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ tags: next }),
-                });
-                if (!res.ok) throw new Error("PATCH failed");
-                onChanged?.();
-              } catch (err: any) {
-                setFile((prev) => (prev && prev.id === fileId ? { ...prev, tags: original } : prev));
-                toast.error(`Failed to add tag: ${err?.message ?? "Network error"}`);
-              }
-            }}
-          />
+          <div className="relative">
+            <input
+              type="text"
+              value={tagDraft}
+              onChange={(e) => setTagDraft(e.target.value)}
+              onFocus={() => setTagFocused(true)}
+              onBlur={() => setTimeout(() => setTagFocused(false), 150)}
+              placeholder="+ add tag…"
+              className="bg-transparent border-b border-transparent focus:border-[var(--accent)] outline-none px-1 py-0.5 w-28 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void addTag(tagDraft);
+                }
+              }}
+            />
+            {tagFocused && tagSuggestions.length > 0 && (
+              <div className="absolute left-0 top-full mt-1 w-44 rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] shadow-xl py-1 z-30">
+                {tagSuggestions.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      void addTag(s.name);
+                    }}
+                    className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--accent-soft)] flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate">{s.name}</span>
+                    <span className="text-[10px] font-mono text-[var(--text-tertiary)]">{s.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       <div className="flex-1 overflow-hidden">
         {editing ? (
-          <MarkdownEditor content={editContent} onChange={setEditContent} />
+          <MarkdownEditor
+            content={editContent}
+            onChange={setEditContent}
+            viewMode={editorLayout}
+            onSave={() => { void handleSave(); }}
+          />
         ) : viewHistory ? (
-          <div className="h-full overflow-auto bg-[var(--bg-secondary)] p-6">
-            <div className="max-w-2xl mx-auto space-y-4">
-              <h3 className="text-sm font-bold text-[var(--text-secondary)] uppercase tracking-widest mb-6">
+          <div className="h-full overflow-auto bg-[var(--bg-secondary)]/30 p-6">
+            <div className="max-w-3xl mx-auto space-y-4">
+              <h3 className="text-xs font-bold text-[var(--text-secondary)] uppercase tracking-widest mb-4">
                 Version History (Time Travel)
               </h3>
               {fetchingHistory ? (
-                <div className="space-y-4">
+                <div className="space-y-3">
                   {[1, 2, 3].map((i) => (
-                    <div key={i} className="skeleton h-20 w-full rounded-lg" />
+                    <div key={i} className="skeleton h-20 w-full rounded-xl" />
                   ))}
                 </div>
               ) : history.length === 0 ? (
@@ -896,29 +1146,76 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {history.map((commit) => (
-                    <div 
-                      key={commit.hash}
-                      className="bg-white dark:bg-[#1a1a1a] border border-[var(--border)] rounded-lg p-4 flex items-center justify-between hover:border-amber-accent/50 transition-colors shadow-sm"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-bold text-[var(--text-primary)] truncate">
-                          {commit.message}
-                        </p>
-                        <div className="flex items-center gap-3 mt-1 text-[10px] text-[var(--text-secondary)] uppercase tracking-tighter font-bold">
-                          <span>{new Date(commit.date).toLocaleString()}</span>
-                          <span className="opacity-30">•</span>
-                          <span className="font-mono text-amber-accent">{commit.hash.substring(0, 7)}</span>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => handleRestore(commit.hash)}
-                        className="ml-4 btn btn-md"
+                  {history.map((commit) => {
+                    const isExpanded = expandedDiffHash === commit.hash;
+                    const diffState = diffByHash[commit.hash];
+                    return (
+                      <div
+                        key={commit.hash}
+                        className="bg-[var(--bg-primary)] border border-[var(--border)] rounded-xl overflow-hidden shadow-sm hover:border-[var(--border-strong)] transition-colors"
                       >
-                        RESTORE
-                      </button>
-                    </div>
-                  ))}
+                        <div className="p-4 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                              {commit.message}
+                            </p>
+                            <div className="flex items-center gap-2.5 mt-1 text-[11px] text-[var(--text-secondary)]">
+                              <span>{new Date(commit.date).toLocaleString()}</span>
+                              <span className="opacity-40">•</span>
+                              <span className="font-mono text-[var(--accent)]">{commit.hash.substring(0, 7)}</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => void toggleDiffPreview(commit.hash)}
+                              className="btn btn-sm btn-outline"
+                            >
+                              {isExpanded ? "Hide diff" : "Preview diff"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRestore(commit.hash)}
+                              className="btn btn-sm btn-primary"
+                            >
+                              Restore
+                            </button>
+                          </div>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="border-t border-[var(--border)] bg-[var(--bg-secondary)]/50 p-3 max-h-72 overflow-auto font-mono text-xs">
+                            {diffState?.loading ? (
+                              <div className="text-[var(--text-secondary)] py-2">Loading diff…</div>
+                            ) : diffState?.error ? (
+                              <div className="text-[var(--danger)] py-2">{diffState.error}</div>
+                            ) : !diffState?.diff?.trim() ? (
+                              <div className="text-[var(--text-secondary)] py-2 italic">
+                                Identical to the latest saved revision.
+                              </div>
+                            ) : (
+                              <div className="space-y-0.5 leading-5">
+                                {diffState.diff.split("\n").map((line, idx) => {
+                                  const cls = line.startsWith("+") && !line.startsWith("+++")
+                                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                    : line.startsWith("-") && !line.startsWith("---")
+                                      ? "bg-red-500/15 text-red-700 dark:text-red-300"
+                                      : line.startsWith("@@")
+                                        ? "text-[var(--accent)] opacity-80"
+                                        : "text-[var(--text-secondary)]";
+                                  return (
+                                    <div key={idx} className={`px-2 whitespace-pre-wrap break-all rounded-sm ${cls}`}>
+                                      {line || " "}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -932,13 +1229,26 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
             ) : (
               <MarkdownViewer content={file.content} className="p-8" />
             )}
-            {/* Backlinks: only meaningful for prose (.md). Component hides itself when there are none. */}
             {!file.path.endsWith(".mmd") && !file.path.endsWith(".html") && onNavigateToFile && (
               <BacklinksPanel fileId={file.id} onSelectFile={onNavigateToFile} />
             )}
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={pendingModeSwitch !== null}
+        onClose={() => setPendingModeSwitch(null)}
+        onConfirm={() => {
+          const target = pendingModeSwitch;
+          setPendingModeSwitch(null);
+          if (target) applyModeSwitch(target);
+        }}
+        title="Discard unsaved changes?"
+        message="You have unsaved edits in this document. Switching tabs will discard them."
+        confirmLabel="Discard changes"
+        destructive
+      />
 
       <DeleteConfirmDialog
         open={deleteDialogOpen}
