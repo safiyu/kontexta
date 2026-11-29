@@ -1,5 +1,15 @@
 # Changelog
 
+## 8.0.1 (2026-11-29)
+
+### Fixed
+
+- **Restored visible Light/Dark mode toggle across desktop & mobile headers.** Removed `lg:hidden` from the `TopBar` theme toggle button, disabled implicit `system` theme fallback (`enableSystem={false}` in `ThemeProvider`), and normalized `(resolvedTheme ?? theme)` handling in both `TopBar` and `AppRail`.
+
+### Changed
+
+- **Significantly faster local source dev mode (`next dev`).** Switched the default `apps/web` `dev` script from `next dev --turbopack` to `next dev` (keeping `dev:turbo` available), enabled `experimental.optimizePackageImports` (`lucide-react`, Radix UI, `sonner`), expanded `onDemandEntries` (`10m` / `12` pages), shared `db-init` and hook-staging state across dev route bundles on `globalThis`, added hover/focus `router.prefetch()` on `AppRail` links, and added `apps/web/src/app/loading.tsx`.
+
 ## 8.0.0 (2026-11-29)
 
 ### Added

@@ -55,7 +55,8 @@ export function TopBar({
   unresolvedConflicts,
 }: TopBarProps) {
   const router = useRouter();
-  const { theme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
+  const isLight = (resolvedTheme ?? theme) === "light";
   const [mounted, setMounted] = useState(false);
   const [isMac, setIsMac] = useState(false);
   const [reindexing, setReindexing] = useState(false);
@@ -305,15 +306,17 @@ export function TopBar({
 
         {mounted && (
           <button
-            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-            className="lg:hidden btn btn-icon-sm btn-outline shrink-0"
-            aria-label="Toggle theme (light / dark)"
-            title={`Theme: ${theme} - click to toggle`}
+            type="button"
+            onClick={() => setTheme(isLight ? "dark" : "light")}
+            className="btn btn-icon-sm btn-outline shrink-0"
+            data-testid="top-bar-theme-toggle"
+            aria-label={isLight ? "Switch to dark mode" : "Switch to light mode"}
+            title={isLight ? "Theme: light - click for dark mode" : "Theme: dark - click for light mode"}
           >
-            {theme === "light" ? (
-              <Sun className="w-4 h-4" aria-hidden />
+            {isLight ? (
+              <Sun className="w-4 h-4 text-[var(--accent)]" aria-hidden />
             ) : (
-              <Moon className="w-4 h-4" aria-hidden />
+              <Moon className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden />
             )}
           </button>
         )}

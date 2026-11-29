@@ -10,6 +10,7 @@ afterEach(() => {
 });
 
 const mockPush = vi.fn();
+const mockSetTheme = vi.fn();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -20,7 +21,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("next-themes", () => ({
   useTheme: () => ({
     theme: "dark",
-    setTheme: vi.fn(),
+    resolvedTheme: "dark",
+    setTheme: mockSetTheme,
   }),
 }));
 
@@ -35,6 +37,17 @@ const defaultProps = {
 describe("TopBar unresolved conflict badge", () => {
   beforeEach(() => {
     mockPush.mockReset();
+    mockSetTheme.mockReset();
+  });
+
+  it("renders a visible theme toggle button that switches to light mode", () => {
+    render(<TopBar {...defaultProps} unresolvedConflicts={0} />);
+
+    const toggle = screen.getByTestId("top-bar-theme-toggle");
+    expect(toggle).toBeTruthy();
+    expect(toggle.className).not.toContain("lg:hidden");
+    fireEvent.click(toggle);
+    expect(mockSetTheme).toHaveBeenCalledWith("light");
   });
 
   it("does not render conflict badge when unresolvedConflicts is 0", () => {
