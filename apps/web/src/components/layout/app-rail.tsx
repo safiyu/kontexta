@@ -52,15 +52,18 @@ export function AppRail({ unresolvedConflicts = 0, onConfigure, onLock }: AppRai
   }
 
   let theme: string | undefined;
+  let resolvedTheme: string | undefined;
   let setTheme: ((t: string) => void) | undefined;
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
     const t = useTheme();
     theme = t.theme;
+    resolvedTheme = t.resolvedTheme;
     setTheme = t.setTheme;
   } catch {
     // ThemeProvider unavailable in isolated tests
   }
+  const isLight = (resolvedTheme ?? theme) === "light";
 
   useEffect(() => {
     setMounted(true);
@@ -112,6 +115,8 @@ export function AppRail({ unresolvedConflicts = 0, onConfigure, onLock }: AppRai
       <button
         key={item.id}
         type="button"
+        onMouseEnter={() => { try { router?.prefetch?.(item.href); } catch {} }}
+        onFocus={() => { try { router?.prefetch?.(item.href); } catch {} }}
         onClick={() => navigate(item.href)}
         aria-label={item.label}
         aria-current={active ? "page" : undefined}
@@ -173,13 +178,13 @@ export function AppRail({ unresolvedConflicts = 0, onConfigure, onLock }: AppRai
         {mounted && setTheme && (
           <button
             type="button"
-            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-            aria-label="Toggle theme"
-            title={`Theme: ${theme ?? "dark"} — click to switch`}
+            onClick={() => setTheme(isLight ? "dark" : "light")}
+            aria-label={isLight ? "Switch to dark mode" : "Switch to light mode"}
+            title={isLight ? "Theme: light — click for dark mode" : "Theme: dark — click for light mode"}
             data-testid="app-rail-theme"
             className="w-10 h-10 rounded-xl flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] transition-colors"
           >
-            {theme === "light" ? (
+            {isLight ? (
               <Sun className="w-[18px] h-[18px]" aria-hidden />
             ) : (
               <Moon className="w-[18px] h-[18px]" aria-hidden />

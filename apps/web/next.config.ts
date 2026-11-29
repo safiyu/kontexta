@@ -73,6 +73,13 @@ const dejavuTtfGlob =
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  experimental: {
+    optimizePackageImports: ["lucide-react", "@radix-ui/react-dialog", "@radix-ui/react-dropdown-menu", "sonner"],
+  },
+  onDemandEntries: {
+    maxInactiveAge: 10 * 60 * 1000,
+    pagesBufferLength: 12,
+  },
   // Browsers frame localhost from any origin: DENY blocks clickjacking into destructive actions on the signed-in dashboard.
   async headers() {
     return [
