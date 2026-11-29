@@ -113,7 +113,7 @@ export function createFileWatcher(
     // restoreVersion (`<file>.kontexta-restore-<pid>-<ts>`) so the
     // atomic-rename dance doesn't generate spurious add/unlink events.
     ignored: (p: string) =>
-      /[\/\\](node_modules|\.git|\.next|\.nuxt|\.cache|\.venv|\.tox|\.gradle|\.idea|dist|build|out|target)([\/\\]|$)/.test(p) ||
+      /[\/\\](node_modules|\.git|\.worktrees|worktrees|vendor|\.next|\.nuxt|\.cache|\.venv|\.tox|\.gradle|\.idea|dist|build|out|target)([\/\\]|$)/.test(p) ||
       /[\/\\]backups[\/\\]/.test(p) ||
       /\.kontexta-restore-\d+-\d+$/.test(p),
     persistent: true,

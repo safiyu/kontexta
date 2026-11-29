@@ -531,7 +531,7 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MiB
 
 // Keep this aligned with the chokidar `ignored` regex in watcher/index.ts.
 const SKIP_DIRS = new Set([
-  "node_modules", ".git",
+  "node_modules", ".git", ".worktrees", "worktrees", "vendor",
   ".next", ".nuxt", ".cache", ".venv", ".tox", ".gradle", ".idea",
   "dist", "build", "out", "target",
 ]);

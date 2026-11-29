@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.4.1 (2026-11-29)
+
+### Fixed
+
+- **Knowledge Graph force-layout stability & zoom range.** Normalized spring forces by node degree, clamped per-edge forces and per-iteration displacements with simulated-annealing cooling, added finite coordinate guards, and lowered minimum fit/manual zoom to `0.08` so dense graphs (`150` nodes / `1000+` edges) no longer fly off-screen in Force mode.
+- **Graph worktree & boilerplate `README` noise.** Added `.worktrees`, `worktrees`, and `vendor` to indexer `SKIP_DIRS` and the file watcher `ignored` filter; excluded worktree paths in `/api/graph`, prioritized Knowledge Base nodes before project files, skipped generic boilerplate titles (such as `README`, `index`, `changelog`) in plain-text backlink probing, capped per-node backlinks, and defaulted `/graph` scope to **KB only**.
+- **Knowledge Hygiene strictly scoped to Knowledge Base.** Restricted duplicate and note-vs-dictionary scanning in `analyzeKnowledgeHygiene` to Knowledge Base files (`project_id IS NULL`) and rejected physical project files in `resolveDuplicateFiles` (keeping `project_id` solely to scope stale-reference repo validation).
+
 ## 7.4.0 (2026-11-29)
 
 ### Added
