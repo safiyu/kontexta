@@ -12,9 +12,11 @@ export interface GraphNode {
 export interface GraphEdge {
   source: number;
   target: number;
-  kind: "link" | "tag";
+  kind: "link" | "tag" | "semantic";
   weight: number;
   sharedTags?: string[];
+  similarity?: number;
+  method?: "embedding" | "tfidf";
 }
 
 export interface Pos {
@@ -178,9 +180,15 @@ function computeForceLayout(
         const dx = pb.x - pa.x;
         const dy = pb.y - pa.y;
         const dist = Math.hypot(dx, dy) || 1;
-        const targetLen = e.kind === "link" ? springLength : springLength * 1.15;
+        const targetLen =
+          e.kind === "link"
+            ? springLength
+            : e.kind === "semantic"
+              ? springLength * 1.2
+              : springLength * 1.15;
+        const stiffness = e.kind === "link" ? 1.35 : e.kind === "semantic" ? 0.65 : 0.75;
         const degScale = Math.sqrt(Math.max(deg.get(e.source) ?? 1, deg.get(e.target) ?? 1, 1));
-        const rawF = ((dist - targetLen) * springK * (e.kind === "link" ? 1.35 : 0.75)) / degScale;
+        const rawF = ((dist - targetLen) * springK * stiffness) / degScale;
         const f = Math.max(-22, Math.min(22, rawF));
         const fx = (dx / dist) * f;
         const fy = (dy / dist) * f;

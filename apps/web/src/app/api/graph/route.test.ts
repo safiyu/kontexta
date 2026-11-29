@@ -130,4 +130,167 @@ describe("graph API route (GET /api/graph)", () => {
       rmSync(repoPath, { recursive: true, force: true });
     }
   });
+
+  it("extracts markdown links, wiki-links, #id refs, and cross-scope repo path mentions", async () => {
+    ensureDbInitialized();
+    const dataDir = getDataDir();
+    const { mkdirSync, rmSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { getDatabase, registerProject } = await import("kxta-core");
+    const db = getDatabase();
+
+    const targetMd = await createFile({
+      title: "Zero Trust Policy",
+      content: "Service mesh mTLS rules.",
+      destination: "knowledge",
+      folder: "knowledge/dictionary",
+      dataDir,
+    });
+    const wikiTarget = await createFile({
+      title: "Telemetry Pipeline",
+      content: "OpenTelemetry collector setup.",
+      destination: "knowledge",
+      folder: "knowledge/dictionary",
+      dataDir,
+    });
+    const idTarget = await createFile({
+      title: "Incident Runbook",
+      content: "Escalation checklist.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const mdSlug = targetMd.path.split(/[\\/]/).pop()!;
+    const repoPath = join(dataDir, "graph-link-repo");
+    mkdirSync(repoPath, { recursive: true });
+    const proj = registerProject("graph-link-repo", repoPath);
+
+    try {
+      const insertProj = db
+        .prepare(
+          "INSERT INTO files (path, title, project_id, storage_type, content_class, content_hash, content) VALUES (?, ?, ?, 'reference', 'project', 'hl1', ?)"
+        )
+        .run(`${repoPath}/src/gateway/proxy.ts`, "Gateway Proxy", proj.id, "export function proxy() {}");
+      const projFileId = Number(insertProj.lastInsertRowid);
+
+      const hub = await createFile({
+        title: "Platform Architecture Hub",
+        content: [
+          `See [Zero Trust](${mdSlug}) for policy.`,
+          `Also read [[Telemetry Pipeline]] for traces.`,
+          `Follow #${idTarget.id} during outages.`,
+          `Implementation lives in \`src/gateway/proxy.ts\`.`,
+        ].join("\n"),
+        destination: "knowledge",
+        folder: "knowledge/notes",
+        dataDir,
+      });
+
+      const res = await GET(new NextRequest("http://localhost/api/graph"));
+      expect(res.status).toBe(200);
+      const body = await res.json();
+
+      const hasLink = (a: number, b: number) =>
+        body.edges.some(
+          (e: any) =>
+            e.kind === "link" && ((e.source === a && e.target === b) || (e.source === b && e.target === a))
+        );
+
+      expect(hasLink(hub.id, targetMd.id)).toBe(true);
+      expect(hasLink(hub.id, wikiTarget.id)).toBe(true);
+      expect(hasLink(hub.id, idTarget.id)).toBe(true);
+      expect(hasLink(hub.id, projFileId)).toBe(true);
+    } finally {
+      rmSync(repoPath, { recursive: true, force: true });
+    }
+  });
+
+  it("computes semantic edges from file_chunks embeddings and falls back to TF-IDF when unembedded", async () => {
+    ensureDbInitialized();
+    const dataDir = getDataDir();
+    const { getDatabase, encodeVector, getEmbeddingStats } = await import("kxta-core");
+    const db = getDatabase();
+    const modelId = getEmbeddingStats().model_id;
+
+    // 1. Embedded files: embA and embB share direction [1, 0, 0], embC is orthogonal [0, 1, 0]
+    const embA = await createFile({
+      title: "Vector Alpha",
+      content: "First embedded doc about something.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+    const embB = await createFile({
+      title: "Vector Beta",
+      content: "Second embedded doc with completely different surface words.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+    const embC = await createFile({
+      title: "Vector Gamma",
+      content: "Third orthogonal embedded doc.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const upsertChunk = db.prepare(
+      `INSERT INTO file_chunks (file_id, chunk_index, content, content_hash, embedding, embedding_model, embedding_dim)
+       VALUES (?, 0, ?, ?, ?, ?, 3)
+       ON CONFLICT(file_id, chunk_index) DO UPDATE SET
+         embedding = excluded.embedding,
+         embedding_model = excluded.embedding_model,
+         embedding_dim = excluded.embedding_dim`
+    );
+    upsertChunk.run(embA.id, "alpha", "ha", encodeVector([0.99, 0.1, 0]), modelId);
+    upsertChunk.run(embB.id, "beta", "hb", encodeVector([0.98, 0.14, 0]), modelId);
+    upsertChunk.run(embC.id, "gamma", "hc", encodeVector([0, 0, 1]), modelId);
+
+    // 2. Unembedded files: TF-IDF fallback links rich shared Kubernetes vocabulary
+    const k8sA = await createFile({
+      title: "Ingress TLS Rollout",
+      content: "Configure kubernetes ingress controller with cert-manager and acme tls certificates across namespaces.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+    const k8sB = await createFile({
+      title: "Cluster Certificate Renewal",
+      content: "Renew tls certificates via cert-manager issuers inside kubernetes ingress workloads.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const res = await GET(new NextRequest("http://localhost/api/graph?project_id=kb"));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+
+    const embEdge = body.edges.find(
+      (e: any) =>
+        e.kind === "semantic" &&
+        e.method === "embedding" &&
+        ((e.source === embA.id && e.target === embB.id) || (e.source === embB.id && e.target === embA.id))
+    );
+    expect(embEdge).toBeTruthy();
+    expect(embEdge.similarity).toBeGreaterThanOrEqual(0.9);
+
+    const orthogonalEdge = body.edges.find(
+      (e: any) =>
+        e.kind === "semantic" &&
+        ((e.source === embA.id && e.target === embC.id) || (e.source === embC.id && e.target === embA.id))
+    );
+    expect(orthogonalEdge).toBeUndefined();
+
+    const tfidfEdge = body.edges.find(
+      (e: any) =>
+        e.kind === "semantic" &&
+        e.method === "tfidf" &&
+        ((e.source === k8sA.id && e.target === k8sB.id) || (e.source === k8sB.id && e.target === k8sA.id))
+    );
+    expect(tfidfEdge).toBeTruthy();
+    expect(tfidfEdge.similarity).toBeGreaterThanOrEqual(0.22);
+  });
 });

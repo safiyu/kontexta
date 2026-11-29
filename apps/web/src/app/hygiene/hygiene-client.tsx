@@ -11,6 +11,8 @@ import {
   ExternalLink,
   EyeOff,
   FileWarning,
+  GitBranch,
+  Info,
   Layers,
   Pencil,
   RotateCcw,
@@ -310,13 +312,15 @@ export function HygieneClient() {
     line: number,
     referencedPath: string,
     projectName: string,
-    suggestions: string[]
+    suggestions: string[],
+    projectBranch?: string | null
   ) => {
     const sugHint =
       suggestions.length > 0
         ? ` Candidate live paths in ${projectName}: ${suggestions.join(", ")}.`
         : "";
-    const prompt = `Inspect Kontexta file #${fileId} ("${title}") around line ${line}, where "${referencedPath}" appears stale in project "${projectName}".${sugHint} Verify whether the file was renamed or removed in the repo, then update file #${fileId} via files_update (or explain if the mention should be removed).`;
+    const branchNote = projectBranch ? ` (checked active branch: ${projectBranch})` : "";
+    const prompt = `Inspect Kontexta file #${fileId} ("${title}") around line ${line}, where "${referencedPath}" appears missing in project "${projectName}"${branchNote}.${sugHint} Note: this check inspects the currently checked-out working tree, which may diverge from main — verify across git branches before updating file #${fileId} via files_update or removing the reference.`;
     void copyText(prompt, "Copied agent prompt to clipboard");
   };
 
@@ -366,11 +370,11 @@ export function HygieneClient() {
       .slice(0, 15)
       .map(
         (s) =>
-          `- File #${s.file_id} ("${s.file_title}", L${s.line}): "${s.referenced_path}" in ${s.project_name}${s.suggestions?.length ? ` (candidates: ${s.suggestions.join(", ")})` : ""}`
+          `- File #${s.file_id} ("${s.file_title}", L${s.line}): "${s.referenced_path}" in ${s.project_name}${s.project_branch ? ` [${s.project_branch}]` : ""}${s.suggestions?.length ? ` (candidates: ${s.suggestions.join(", ")})` : ""}`
       )
       .join("\n");
     void copyText(
-      `Verify and fix these stale project file references across Kontexta files using files_read and files_update:\n${list}`,
+      `Verify and fix these potentially stale project file references across Kontexta files using files_read and files_update (note: checks ran against each project's currently checked-out working tree / active branch, which may diverge from main):\n${list}`,
       "Copied stale-references prompt to clipboard"
     );
   };
@@ -708,237 +712,277 @@ export function HygieneClient() {
               <p className="text-sm">No note-vs-dictionary overlaps detected.</p>
             </div>
           )
-        ) : report?.stale_references.length ? (
-          <div className="space-y-3">
-            {report.stale_references.map((sr, idx) => {
-              const key = staleKey(sr.file_id, sr.referenced_path, sr.item_key);
-              const suggestions = sr.suggestions ?? [];
-              const docOccurrenceCount = stalePathCounts.get(sr.referenced_path) ?? 1;
-              const isEditing = editingLineKey === key;
-
-              return (
-                <div
-                  key={`${key}-${idx}`}
-                  className={`p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] space-y-3 ${sr.dismissed ? "opacity-65" : ""}`}
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="space-y-1.5 min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <FileWarning className="w-4 h-4 text-amber-accent shrink-0" aria-hidden />
-                        <span className="text-sm font-semibold truncate">
-                          #{sr.file_id} {sr.file_title} (line {sr.line})
-                        </span>
-                        {sr.dismissed && (
-                          <span className="px-2 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-secondary)] text-[10px] uppercase">
-                            Dismissed
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-[var(--text-secondary)]">
-                        Missing path <code className="text-[var(--accent)]">{sr.referenced_path}</code> in project{" "}
-                        <strong>{sr.project_name}</strong>
-                      </div>
-                      {sr.line_context && (
-                        <pre className="text-xs font-mono bg-[var(--bg-primary)] border border-[var(--border)] rounded px-2.5 py-1.5 overflow-x-auto text-[var(--text-secondary)]">
-                          {sr.line_context}
-                        </pre>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isEditing) {
-                            editLineAbortRef.current?.abort();
-                            setEditingLineKey(null);
-                            setEditingLineLoading(false);
-                          } else {
-                            void openEditLine(
-                              key,
-                              sr.file_id,
-                              sr.line,
-                              sr.line_context || sr.referenced_path
-                            );
-                          }
-                        }}
-                        className="btn btn-sm inline-flex items-center gap-1"
+        ) : (
+          <div className="space-y-4">
+            <div
+              role="note"
+              className="p-3.5 rounded-xl border border-amber-accent/30 bg-amber-accent/5 flex items-start gap-2.5 text-xs text-[var(--text-secondary)]"
+            >
+              <Info className="w-4 h-4 text-amber-accent shrink-0 mt-0.5" aria-hidden />
+              <div className="space-y-1.5 min-w-0">
+                <p className="text-[var(--text-primary)] leading-relaxed">
+                  {report?.stale_references_disclaimer ??
+                    "Stale references are checked against each project's currently checked-out working tree / active git branch, which may diverge from main or other branches."}
+                </p>
+                {report?.checked_projects && report.checked_projects.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+                      Checked trees:
+                    </span>
+                    {report.checked_projects.map((cp) => (
+                      <span
+                        key={cp.id}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border)] font-mono text-[11px] text-[var(--text-primary)]"
                       >
-                        <Pencil className="w-3 h-3" aria-hidden />
-                        Edit Line
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copyStalePrompt(
-                            sr.file_id,
-                            sr.file_title,
-                            sr.line,
-                            sr.referenced_path,
-                            sr.project_name,
-                            suggestions
-                          )
-                        }
-                        className="btn btn-sm inline-flex items-center gap-1"
-                      >
-                        <Copy className="w-3 h-3" aria-hidden />
-                        Prompt
-                      </button>
-                      <button
-                        type="button"
-                        disabled={resolving}
-                        onClick={() => void handleDismiss("stale", key, sr.dismissed)}
-                        className="btn btn-sm inline-flex items-center gap-1"
-                      >
-                        {sr.dismissed ? (
-                          <RotateCcw className="w-3 h-3" aria-hidden />
-                        ) : (
-                          <EyeOff className="w-3 h-3" aria-hidden />
-                        )}
-                        {sr.dismissed ? "Restore" : "Dismiss"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => router.push(`/?file=${sr.file_id}`)}
-                        className="btn btn-sm shrink-0 inline-flex items-center gap-1"
-                      >
-                        <ExternalLink className="w-3 h-3" aria-hidden />
-                        Open in Vault
-                      </button>
-                    </div>
-                  </div>
-
-                  {suggestions.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border)]/60">
-                      <span className="text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
-                        Suggested moves:
+                        <GitBranch className="w-3 h-3 text-[var(--accent)]" aria-hidden />
+                        {cp.name}
+                        {cp.branch ? ` (${cp.branch})` : ""}
                       </span>
-                      {suggestions.map((sug) => (
-                        <div key={sug} className="inline-flex items-center gap-1">
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {report?.stale_references.length ? (
+              <div className="space-y-3">
+                {report.stale_references.map((sr, idx) => {
+                  const key = staleKey(sr.file_id, sr.referenced_path, sr.item_key);
+                  const suggestions = sr.suggestions ?? [];
+                  const docOccurrenceCount = stalePathCounts.get(sr.referenced_path) ?? 1;
+                  const isEditing = editingLineKey === key;
+
+                  return (
+                    <div
+                      key={`${key}-${idx}`}
+                      className={`p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] space-y-3 ${sr.dismissed ? "opacity-65" : ""}`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                        <div className="space-y-1.5 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <FileWarning className="w-4 h-4 text-amber-accent shrink-0" aria-hidden />
+                            <span className="text-sm font-semibold truncate">
+                              #{sr.file_id} {sr.file_title} (line {sr.line})
+                            </span>
+                            {sr.dismissed && (
+                              <span className="px-2 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-secondary)] text-[10px] uppercase">
+                                Dismissed
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-[var(--text-secondary)]">
+                            Missing path <code className="text-[var(--accent)]">{sr.referenced_path}</code> in project{" "}
+                            <strong>{sr.project_name}</strong>
+                            {sr.project_branch ? (
+                              <span className="ml-1.5 font-mono text-[11px] text-[var(--text-tertiary)]">
+                                (branch: {sr.project_branch})
+                              </span>
+                            ) : null}
+                          </div>
+                          {sr.line_context && (
+                            <pre className="text-xs font-mono bg-[var(--bg-primary)] border border-[var(--border)] rounded px-2.5 py-1.5 overflow-x-auto text-[var(--text-secondary)]">
+                              {sr.line_context}
+                            </pre>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isEditing) {
+                                editLineAbortRef.current?.abort();
+                                setEditingLineKey(null);
+                                setEditingLineLoading(false);
+                              } else {
+                                void openEditLine(
+                                  key,
+                                  sr.file_id,
+                                  sr.line,
+                                  sr.line_context || sr.referenced_path
+                                );
+                              }
+                            }}
+                            className="btn btn-sm inline-flex items-center gap-1"
+                          >
+                            <Pencil className="w-3 h-3" aria-hidden />
+                            Edit Line
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyStalePrompt(
+                                sr.file_id,
+                                sr.file_title,
+                                sr.line,
+                                sr.referenced_path,
+                                sr.project_name,
+                                suggestions,
+                                sr.project_branch
+                              )
+                            }
+                            className="btn btn-sm inline-flex items-center gap-1"
+                          >
+                            <Copy className="w-3 h-3" aria-hidden />
+                            Prompt
+                          </button>
                           <button
                             type="button"
                             disabled={resolving}
-                            onClick={() =>
-                              void callResolveApi(
-                                {
-                                  action: "replace_ref",
-                                  file_id: sr.file_id,
-                                  old_path: sr.referenced_path,
-                                  new_path: sug,
-                                },
-                                `Replaced ${sr.referenced_path} → ${sug}`
-                              )
-                            }
-                            className="btn btn-sm btn-primary text-xs"
+                            onClick={() => void handleDismiss("stale", key, sr.dismissed)}
+                            className="btn btn-sm inline-flex items-center gap-1"
                           >
-                            Replace → {sug}
+                            {sr.dismissed ? (
+                              <RotateCcw className="w-3 h-3" aria-hidden />
+                            ) : (
+                              <EyeOff className="w-3 h-3" aria-hidden />
+                            )}
+                            {sr.dismissed ? "Restore" : "Dismiss"}
                           </button>
-                          {docOccurrenceCount > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => router.push(`/?file=${sr.file_id}`)}
+                            className="btn btn-sm shrink-0 inline-flex items-center gap-1"
+                          >
+                            <ExternalLink className="w-3 h-3" aria-hidden />
+                            Open in Vault
+                          </button>
+                        </div>
+                      </div>
+
+                      {suggestions.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border)]/60">
+                          <span className="text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+                            Suggested moves:
+                          </span>
+                          {suggestions.map((sug) => (
+                            <div key={sug} className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={resolving}
+                                onClick={() =>
+                                  void callResolveApi(
+                                    {
+                                      action: "replace_ref",
+                                      file_id: sr.file_id,
+                                      old_path: sr.referenced_path,
+                                      new_path: sug,
+                                    },
+                                    `Replaced ${sr.referenced_path} → ${sug}`
+                                  )
+                                }
+                                className="btn btn-sm btn-primary text-xs"
+                              >
+                                Replace → {sug}
+                              </button>
+                              {docOccurrenceCount > 1 && (
+                                <button
+                                  type="button"
+                                  disabled={resolving}
+                                  onClick={() =>
+                                    void callResolveApi(
+                                      {
+                                        action: "replace_ref",
+                                        file_id: sr.file_id,
+                                        old_path: sr.referenced_path,
+                                        new_path: sug,
+                                        apply_to_all: true,
+                                        include_journal: includeJournalRef.current,
+                                      },
+                                      `Replaced ${sr.referenced_path} → ${sug} across matching docs`
+                                    )
+                                  }
+                                  className="btn btn-sm text-xs"
+                                  title={`Replace across all ${docOccurrenceCount} matching findings`}
+                                >
+                                  All ({docOccurrenceCount})
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {isEditing && (
+                        <div className="pt-2 border-t border-[var(--border)]/60 space-y-2">
+                          <input
+                            type="text"
+                            value={editingLineText}
+                            onChange={(e) => setEditingLineText(e.target.value)}
+                            aria-label={`Edit line ${sr.line} of ${sr.file_title}`}
+                            className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-primary)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)]"
+                          />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={resolving || editingLineLoading}
+                              onClick={async () => {
+                                const ok = await callResolveApi(
+                                  {
+                                    action: "edit_ref_line",
+                                    file_id: sr.file_id,
+                                    line: sr.line,
+                                    line_action: "replace_line",
+                                    new_line: editingLineText,
+                                  },
+                                  `Updated line ${sr.line} in #${sr.file_id}`
+                                );
+                                if (ok) {
+                                  editLineAbortRef.current?.abort();
+                                  setEditingLineKey(null);
+                                }
+                              }}
+                              className="btn btn-sm btn-primary text-xs"
+                            >
+                              {editingLineLoading ? "Loading…" : "Save Line"}
+                            </button>
                             <button
                               type="button"
                               disabled={resolving}
-                              onClick={() =>
-                                void callResolveApi(
+                              onClick={async () => {
+                                const ok = await callResolveApi(
                                   {
-                                    action: "replace_ref",
+                                    action: "edit_ref_line",
                                     file_id: sr.file_id,
-                                    old_path: sr.referenced_path,
-                                    new_path: sug,
-                                    apply_to_all: true,
-                                    include_journal: includeJournalRef.current,
+                                    line: sr.line,
+                                    line_action: "remove_line",
                                   },
-                                  `Replaced ${sr.referenced_path} → ${sug} across matching docs`
-                                )
-                              }
-                              className="btn btn-sm text-xs"
-                              title={`Replace across all ${docOccurrenceCount} matching findings`}
+                                  `Removed line ${sr.line} from #${sr.file_id}`
+                                );
+                                if (ok) {
+                                  editLineAbortRef.current?.abort();
+                                  setEditingLineKey(null);
+                                }
+                              }}
+                              className="btn btn-sm text-xs text-[var(--danger)] inline-flex items-center gap-1"
                             >
-                              All ({docOccurrenceCount})
+                              <Trash2 className="w-3 h-3" aria-hidden />
+                              Remove Line
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                editLineAbortRef.current?.abort();
+                                setEditingLineKey(null);
+                                setEditingLineLoading(false);
+                              }}
+                              className="btn btn-sm text-xs"
+                            >
+                              Cancel
+                            </button>
+                          </div>
                         </div>
-                      ))}
+                      )}
                     </div>
-                  )}
-
-                  {isEditing && (
-                    <div className="pt-2 border-t border-[var(--border)]/60 space-y-2">
-                      <input
-                        type="text"
-                        value={editingLineText}
-                        onChange={(e) => setEditingLineText(e.target.value)}
-                        aria-label={`Edit line ${sr.line} of ${sr.file_title}`}
-                        className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-primary)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)]"
-                      />
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={resolving || editingLineLoading}
-                          onClick={async () => {
-                            const ok = await callResolveApi(
-                              {
-                                action: "edit_ref_line",
-                                file_id: sr.file_id,
-                                line: sr.line,
-                                line_action: "replace_line",
-                                new_line: editingLineText,
-                              },
-                              `Updated line ${sr.line} in #${sr.file_id}`
-                            );
-                            if (ok) {
-                              editLineAbortRef.current?.abort();
-                              setEditingLineKey(null);
-                            }
-                          }}
-                          className="btn btn-sm btn-primary text-xs"
-                        >
-                          {editingLineLoading ? "Loading…" : "Save Line"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={resolving}
-                          onClick={async () => {
-                            const ok = await callResolveApi(
-                              {
-                                action: "edit_ref_line",
-                                file_id: sr.file_id,
-                                line: sr.line,
-                                line_action: "remove_line",
-                              },
-                              `Removed line ${sr.line} from #${sr.file_id}`
-                            );
-                            if (ok) {
-                              editLineAbortRef.current?.abort();
-                              setEditingLineKey(null);
-                            }
-                          }}
-                          className="btn btn-sm text-xs text-[var(--danger)] inline-flex items-center gap-1"
-                        >
-                          <Trash2 className="w-3 h-3" aria-hidden />
-                          Remove Line
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            editLineAbortRef.current?.abort();
-                            setEditingLineKey(null);
-                            setEditingLineLoading(false);
-                          }}
-                          className="btn btn-sm text-xs"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="py-14 flex flex-col items-center gap-2 text-[var(--text-secondary)]">
-            <CopyCheck className="w-8 h-8 opacity-40" aria-hidden />
-            <p className="text-sm">No stale project file references found.</p>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="py-14 flex flex-col items-center gap-2 text-[var(--text-secondary)]">
+                <CopyCheck className="w-8 h-8 opacity-40" aria-hidden />
+                <p className="text-sm">No stale project file references found.</p>
+              </div>
+            )}
           </div>
         )}
       </main>

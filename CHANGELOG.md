@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.4.2 (2026-11-29)
+
+### Added
+
+- **Knowledge Graph richer explicit links & semantic similarity edges (`/api/graph`, `/graph`).** Expanded explicit `link` detection to parse markdown links `[text](path)`, wiki-links `[[title]]`, explicit file ID references (`#id`, `file #id`, `file_id:id`), and inline-backtick repo path mentions (supporting cross-scope KB ↔ project edges in **All vault** view while stripping fenced code blocks and falling back to `files.content` when `fts_index` has no row). Added `kind: "semantic"` edges computed from per-file mean `file_chunks` Float32 embeddings (cosine `>= 0.55`) with an automatic TF-IDF keyword-similarity fallback (`>= 0.22`) for unembedded files, plus a **Semantic** toggle, dotted green edge styling, and a **Semantically Related** section in the node inspector.
+- **Knowledge Hygiene active-branch staleness disclaimer & branch detection.** Added `.git/HEAD` branch resolution (`checked_projects`, `project_branch`, and `stale_references_disclaimer`) to `HygieneReport`, documented the active-branch caveat in `admin_overview(mode="hygiene")` and copied agent prompts, and displayed an explicit branch disclaimer banner and branch badges on the **Stale References** tab in `/hygiene`.
+
 ## 7.4.1 (2026-11-29)
 
 ### Fixed

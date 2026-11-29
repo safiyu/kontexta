@@ -26,6 +26,7 @@ export {
 export {
   analyzeKnowledgeHygiene,
   type HygieneFileSummary,
+  type CheckedProjectInfo,
   type DuplicatePair,
   type DictionaryOverlap,
   type StaleReference,

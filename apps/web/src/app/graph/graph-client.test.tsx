@@ -222,4 +222,67 @@ describe("GraphClient", () => {
       expect(screen.getByText("#21 · dictionary")).toBeTruthy();
     });
   });
+
+  it("renders semantic similarity edges, displays match score in inspector, and toggles Semantic visibility", async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        nodes: [
+          {
+            id: 31,
+            title: "Ingress Setup",
+            path: "/kb/notes/ingress.md",
+            project_id: null,
+            storage_type: "local",
+            content_class: "note",
+            tags: [],
+          },
+          {
+            id: 32,
+            title: "Cert Manager",
+            path: "/kb/notes/certs.md",
+            project_id: null,
+            storage_type: "local",
+            content_class: "note",
+            tags: [],
+          },
+        ],
+        edges: [
+          {
+            source: 31,
+            target: 32,
+            kind: "semantic",
+            weight: 0.84,
+            similarity: 0.84,
+            method: "embedding",
+          },
+        ],
+        tags: [],
+        projects: [],
+      }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<GraphClient />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Ingress Setup")).toBeTruthy();
+      expect(screen.getByText("2 nodes · 1 edges")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText("Ingress Setup"));
+    await waitFor(() => {
+      expect(screen.getByText("Semantically Related (1)")).toBeTruthy();
+      expect(screen.getByText(/84% match · AI/)).toBeTruthy();
+    });
+
+    const semanticToggle = screen.getByRole("button", { name: "Semantic" });
+    fireEvent.click(semanticToggle);
+
+    expect(screen.getByText("2 nodes · 0 edges")).toBeTruthy();
+    expect(screen.getByText("Semantically Related (0)")).toBeTruthy();
+
+    fireEvent.click(semanticToggle);
+    expect(screen.getByText("2 nodes · 1 edges")).toBeTruthy();
+  });
 });
