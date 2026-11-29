@@ -1,6 +1,6 @@
 "use client";
 
-import { Star } from "lucide-react";
+import { Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { ContentClass } from "kxta-core";
 import { ContentClassIcon } from "./content-class-icon";
@@ -16,6 +16,8 @@ interface FileItemProps {
   selected?: boolean;
   onToggleSelect?: () => void;
   favorite?: boolean;
+  onToggleFavorite?: (id: number, next: boolean) => void;
+  onDelete?: (id: number) => void;
   tags?: string[];
   contentClass?: ContentClass | null;
 }
@@ -53,7 +55,22 @@ const DownloadIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
-export function FileItem({ id, title, updatedAt, active, onClick, estTokens, selectMode, selected, onToggleSelect, favorite, tags, contentClass }: FileItemProps) {
+export function FileItem({
+  id,
+  title,
+  updatedAt,
+  active,
+  onClick,
+  estTokens,
+  selectMode,
+  selected,
+  onToggleSelect,
+  favorite,
+  onToggleFavorite,
+  onDelete,
+  tags,
+  contentClass,
+}: FileItemProps) {
   const handleRowClick = (e: React.MouseEvent) => {
     if (selectMode) {
       e.preventDefault();
@@ -67,17 +84,17 @@ export function FileItem({ id, title, updatedAt, active, onClick, estTokens, sel
     <div
       onClick={handleRowClick}
       className={`
-        group relative px-4 py-3 cursor-pointer border-l-[3px] transition-all duration-200
+        group relative mx-1.5 my-0.5 px-3 py-2.5 rounded-lg cursor-pointer border-l-[3px] transition-all duration-150
         ${
           active && !selectMode
-            ? "bg-[var(--accent-soft)] border-amber-accent"
+            ? "bg-[var(--accent-soft)] border-[var(--accent)]"
             : selectMode && selected
-            ? "bg-[var(--accent-soft)] border-amber-accent"
-            : "border-transparent hover:bg-[var(--accent-soft)]/60 hover:translate-x-0.5"
+              ? "bg-[var(--accent-soft)] border-[var(--accent)]"
+              : "border-transparent hover:bg-[var(--accent-soft)]/60"
         }
       `}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-2.5">
         {selectMode ? (
           <input
             type="checkbox"
@@ -87,28 +104,30 @@ export function FileItem({ id, title, updatedAt, active, onClick, estTokens, sel
             className="mt-1 cursor-pointer accent-amber-accent"
           />
         ) : (
-          <ContentClassIcon contentClass={contentClass ?? null} className="w-4 h-4 mt-1 text-amber-accent shrink-0" />
+          <ContentClassIcon contentClass={contentClass ?? null} className="w-4 h-4 mt-0.5 text-[var(--accent)] shrink-0" />
         )}
         <div className="min-w-0 flex-1">
-          <div className={`text-sm font-semibold truncate transition-colors flex items-center gap-1.5 ${
-            active ? "text-[var(--text-primary)]" : "text-[var(--text-primary)] group-hover:text-[var(--accent)]"
-          }`}>
+          <div
+            className={`text-sm font-semibold truncate transition-colors flex items-center gap-1.5 ${
+              active ? "text-[var(--text-primary)]" : "text-[var(--text-primary)] group-hover:text-[var(--accent)]"
+            }`}
+          >
             {favorite && (
-              <span className="text-amber-accent shrink-0" title="Favorite" aria-label="Favorite">
+              <span className="text-[var(--accent)] shrink-0" title="Favorite" aria-label="Favorite">
                 <Star className="w-3.5 h-3.5 fill-current" aria-hidden />
               </span>
             )}
             <span className="truncate">{title}</span>
           </div>
-          <div className="text-[11px] mt-1 flex flex-wrap items-center gap-1.5 transition-colors text-[var(--text-secondary)]">
+          <div className="text-[11px] mt-1 flex flex-wrap items-center gap-1.5 text-[var(--text-secondary)]">
             <span>{formatTimeAgo(updatedAt)}</span>
             {typeof estTokens === "number" && estTokens > 0 && (
-              <span>· ~{formatTokens(estTokens)} tok</span>
+              <span className="text-[var(--text-tertiary)]">· ~{formatTokens(estTokens)} tok</span>
             )}
             {tags && tags.length > 0 && (
               <span className="flex flex-wrap gap-1">
                 {tags.slice(0, 3).map((t) => (
-                  <span key={t} className="px-1.5 rounded bg-amber-accent/10 border border-amber-accent/20 text-[10px]">
+                  <span key={t} className="px-1.5 rounded bg-[var(--accent-soft)] border border-[var(--border)] text-[10px]">
                     {t}
                   </span>
                 ))}
@@ -118,43 +137,73 @@ export function FileItem({ id, title, updatedAt, active, onClick, estTokens, sel
           </div>
         </div>
         {!selectMode && (
-          <button
-            type="button"
-            onClick={async (e) => {
-              e.stopPropagation();
-              try {
-                const res = await fetch(`/api/files/${id}/download`);
-                if (!res.ok) {
-                  let msg = `HTTP ${res.status}`;
-                  try {
-                    const body = await res.json();
-                    if (body?.error) msg = body.error;
-                  } catch {}
-                  toast.error(`Download failed: ${msg}`);
-                  return;
+          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+            {onToggleFavorite && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFavorite(id, !favorite);
+                }}
+                title={favorite ? "Remove from favorites" : "Add to favorites"}
+                aria-label={favorite ? "Remove from favorites" : "Add to favorites"}
+                className="btn btn-icon-sm"
+              >
+                <Star className={`w-3.5 h-3.5 ${favorite ? "fill-current text-[var(--accent)]" : ""}`} aria-hidden />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={async (e) => {
+                e.stopPropagation();
+                try {
+                  const res = await fetch(`/api/files/${id}/download`);
+                  if (!res.ok) {
+                    let msg = `HTTP ${res.status}`;
+                    try {
+                      const body = await res.json();
+                      if (body?.error) msg = body.error;
+                    } catch {}
+                    toast.error(`Download failed: ${msg}`);
+                    return;
+                  }
+                  const disposition = res.headers.get("content-disposition") || "";
+                  const match = /filename="([^"]+)"/.exec(disposition);
+                  const filename = match?.[1] ?? `${title}.md`;
+                  const blob = await res.blob();
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = filename;
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  URL.revokeObjectURL(url);
+                } catch (err: any) {
+                  toast.error(`Download failed: ${err?.message ?? String(err)}`);
                 }
-                const disposition = res.headers.get("content-disposition") || "";
-                const match = /filename="([^"]+)"/.exec(disposition);
-                const filename = match?.[1] ?? `${title}.md`;
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = filename;
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                URL.revokeObjectURL(url);
-              } catch (err: any) {
-                toast.error(`Download failed: ${err?.message ?? String(err)}`);
-              }
-            }}
-            title="Download .md"
-            aria-label="Download file"
-            className="btn btn-icon-sm opacity-0 group-hover:opacity-100"
-          >
-            <DownloadIcon className="w-4 h-4" />
-          </button>
+              }}
+              title="Download .md"
+              aria-label="Download file"
+              className="btn btn-icon-sm"
+            >
+              <DownloadIcon className="w-3.5 h-3.5" />
+            </button>
+            {onDelete && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(id);
+                }}
+                title="Delete file"
+                aria-label="Delete file"
+                className="btn btn-icon-sm btn-destructive"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden />
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

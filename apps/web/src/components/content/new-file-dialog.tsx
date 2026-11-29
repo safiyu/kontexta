@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { BookOpen, FileText } from "lucide-react";
 import { Dialog } from "../ui/dialog";
 import { KB_BUCKETS, bucketOf, formatForFolder, isHtmlResources, isJournalFolder, type KbFormat } from "@/lib/kb-layout";
 
@@ -32,10 +33,9 @@ export function NewFileDialog({ open, onClose, onCreate, currentProjectId, avail
     currentProjectId ? "project" : "knowledge"
   );
   const [format, setFormat] = useState<KbFormat>("md");
-  const [kind, setKind] = useState<NewFileKind | null>(null);
+  const [kind, setKind] = useState<NewFileKind>("note");
   const [loading, setLoading] = useState(false);
 
-  // Reset only on false→true transition: defaultFolder can change mid-open without wiping user input.
   const prevOpenRef = useRef(false);
   useEffect(() => {
     if (open && !prevOpenRef.current) {
@@ -45,24 +45,19 @@ export function NewFileDialog({ open, onClose, onCreate, currentProjectId, avail
       setFolder(initialFolder);
       const inferred = initialDest === "knowledge" ? formatForFolder(initialFolder) : null;
       setFormat(inferred ?? "md");
-      setKind(initialDest === "knowledge" ? inferKindFromFolder(initialFolder) : null);
+      setKind(initialDest === "knowledge" ? (inferKindFromFolder(initialFolder) ?? "note") : "note");
       setTitle("");
       setContent("");
     }
     prevOpenRef.current = open;
   }, [open, currentProjectId, defaultFolder]);
 
-  // Whenever folder changes on the KB side, keep kind in sync if the folder
-  // already carries a class hint. Doesn't clobber an existing kind choice
-  // when the folder is class-neutral.
   useEffect(() => {
     if (destination !== "knowledge") return;
     const inferred = inferKindFromFolder(folder);
     if (inferred) setKind(inferred);
   }, [folder, destination]);
 
-  // Whenever the folder changes (KB destination only), realign the format so
-  // the user doesn't accidentally write `.mmd` into `journal/`.
   useEffect(() => {
     if (destination !== "knowledge") return;
     const inferred = formatForFolder(folder);
@@ -72,7 +67,6 @@ export function NewFileDialog({ open, onClose, onCreate, currentProjectId, avail
   const isKb = destination === "knowledge";
   const kbBucket = isKb ? bucketOf(folder) : null;
   const formatLocked = isKb && kbBucket !== null && !isHtmlResources(folder);
-  // Bucket-scoped folder suggestions: keep KB users out of legacy folders.
   const suggestedFolders = isKb
     ? availableFolders.filter(
         (f) =>
@@ -84,15 +78,14 @@ export function NewFileDialog({ open, onClose, onCreate, currentProjectId, avail
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    if (isKb && !kind) return;
     setLoading(true);
     try {
-      const created = await onCreate(title, content, destination, folder || undefined, format, isKb ? (kind ?? undefined) : undefined);
+      const created = await onCreate(title, content, destination, folder || undefined, format, isKb ? kind : undefined);
       if (created) {
         setTitle("");
         setContent("");
         setFolder("");
-        setKind(null);
+        setKind("note");
         onClose();
       }
     } catch (error) {
@@ -106,28 +99,26 @@ export function NewFileDialog({ open, onClose, onCreate, currentProjectId, avail
     <Dialog open={open} onClose={onClose} title="New file" widthClass="max-w-lg">
       <form onSubmit={handleSubmit}>
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[10px] font-bold text-[var(--text-secondary)] tracking-widest mb-1.5">TITLE</label>
+              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">Title</label>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Architecture Overview"
-                className="w-full bg-[var(--bg-secondary)] border border-[var(--border)] rounded px-3 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-amber-accent/50"
+                className="input w-full"
                 required
                 autoFocus
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-[var(--text-secondary)] tracking-widest mb-1.5">
-                FOLDER
-              </label>
+              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">Folder</label>
               {suggestedFolders.length > 0 ? (
                 <select
                   value={folder}
                   onChange={(e) => setFolder(e.target.value)}
-                  className="w-full bg-[var(--bg-secondary)] border border-[var(--border)] rounded px-3 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-amber-accent/50 cursor-pointer"
+                  className="input w-full cursor-pointer"
                   required={isKb}
                 >
                   {!isKb && <option value="">Root level</option>}
@@ -142,29 +133,39 @@ export function NewFileDialog({ open, onClose, onCreate, currentProjectId, avail
                   value={folder}
                   onChange={(e) => setFolder(e.target.value)}
                   placeholder={isKb ? "e.g. knowledge/topic" : "No folders yet, type to create"}
-                  className="w-full bg-[var(--bg-secondary)] border border-[var(--border)] rounded px-3 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-amber-accent/50"
+                  className="input w-full"
                 />
               )}
             </div>
           </div>
 
           <div>
-            <label className="block text-[10px] font-bold text-[var(--text-secondary)] tracking-widest mb-1.5">DESTINATION</label>
-            <div className="flex gap-3">
+            <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">Destination</label>
+            <div className="flex gap-2.5">
               <button
                 type="button"
                 onClick={() => setDestination("knowledge")}
-                className={`btn btn-sm flex-1 ${destination === "knowledge" ? "border-[var(--accent)]" : ""}`}
+                aria-pressed={destination === "knowledge"}
+                className={`flex-1 py-2 px-3 rounded-lg border text-xs font-semibold transition-all ${
+                  destination === "knowledge"
+                    ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)]"
+                    : "border-[var(--border)] bg-[var(--bg-secondary)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
               >
-                KNOWLEDGE BASE
+                Knowledge Base
               </button>
               {currentProjectId && (
                 <button
                   type="button"
                   onClick={() => setDestination("project")}
-                  className={`btn btn-sm flex-1 ${destination === "project" ? "border-[var(--accent)]" : ""}`}
+                  aria-pressed={destination === "project"}
+                  className={`flex-1 py-2 px-3 rounded-lg border text-xs font-semibold transition-all ${
+                    destination === "project"
+                      ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)]"
+                      : "border-[var(--border)] bg-[var(--bg-secondary)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
                 >
-                  PROJECT ROOT
+                  Project Root
                 </button>
               )}
             </div>
@@ -172,39 +173,55 @@ export function NewFileDialog({ open, onClose, onCreate, currentProjectId, avail
 
           {isKb && (
             <div>
-              <label className="block text-[10px] font-bold text-[var(--text-secondary)] tracking-widest mb-1.5">
-                CONTENT CLASS <span className="text-red-500 font-normal normal-case tracking-normal">*</span>
+              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                Content class
               </label>
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setKind("dictionary")}
-                  className={`btn btn-sm flex-1 ${kind === "dictionary" ? "border-[var(--accent)]" : ""}`}
-                  title="Authoritative: system IDs, mappings, glossaries. Trusted over notes."
-                >
-                  DICTIONARY
-                </button>
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setKind("note")}
-                  className={`btn btn-sm flex-1 ${kind === "note" ? "border-[var(--accent)]" : ""}`}
-                  title="Informational: meeting notes, working thoughts, current-state write-ups."
+                  aria-pressed={kind === "note"}
+                  className={`p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 ${
+                    kind === "note"
+                      ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)]"
+                      : "border-[var(--border)] bg-[var(--bg-secondary)]/40 text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                  }`}
                 >
-                  NOTE
+                  <FileText className={`w-4 h-4 mt-0.5 shrink-0 ${kind === "note" ? "text-[var(--accent)]" : ""}`} aria-hidden />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">Note</div>
+                    <div className="text-[11px] opacity-80 leading-snug mt-0.5">Working notes &amp; drafts</div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setKind("dictionary")}
+                  aria-pressed={kind === "dictionary"}
+                  className={`p-3 rounded-xl border text-left transition-all flex items-start gap-2.5 ${
+                    kind === "dictionary"
+                      ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)]"
+                      : "border-[var(--border)] bg-[var(--bg-secondary)]/40 text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  <BookOpen className={`w-4 h-4 mt-0.5 shrink-0 ${kind === "dictionary" ? "text-[var(--accent)]" : ""}`} aria-hidden />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">Dictionary</div>
+                    <div className="text-[11px] opacity-80 leading-snug mt-0.5">Authoritative source of truth</div>
+                  </div>
                 </button>
               </div>
-              {!kind && (
-                <p className="text-[10px] text-red-500 mt-1">Required: pick dictionary (authoritative) or note (informational).</p>
-              )}
             </div>
           )}
 
           {isKb && (
             <div>
-              <label className="block text-[10px] font-bold text-[var(--text-secondary)] tracking-widest mb-1.5">
-                FORMAT{formatLocked && <span className="ml-2 text-[var(--text-secondary)] font-normal normal-case tracking-normal italic">(fixed by {kbBucket}/)</span>}
+              <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+                Format
+                {formatLocked && (
+                  <span className="ml-2 text-[var(--text-tertiary)] font-normal italic">(fixed by {kbBucket}/)</span>
+                )}
               </label>
-              <div className="flex gap-3">
+              <div className="flex gap-2">
                 {(["md", "mmd", "html"] as const).map((f) => {
                   const active = format === f;
                   const disabled = formatLocked && !active;
@@ -215,7 +232,12 @@ export function NewFileDialog({ open, onClose, onCreate, currentProjectId, avail
                       onClick={() => !disabled && setFormat(f)}
                       disabled={disabled}
                       title={disabled ? `Not allowed in ${kbBucket}/` : undefined}
-                      className={`btn btn-sm flex-1 ${active ? "border-[var(--accent)]" : ""} ${disabled ? "opacity-40 cursor-not-allowed" : ""}`}
+                      aria-pressed={active}
+                      className={`flex-1 py-1.5 px-3 rounded-lg border text-xs font-mono font-semibold transition-all ${
+                        active
+                          ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)]"
+                          : "border-[var(--border)] bg-[var(--bg-secondary)]/40 text-[var(--text-secondary)]"
+                      } ${disabled ? "opacity-40 cursor-not-allowed" : "hover:border-[var(--border-strong)]"}`}
                     >
                       .{f}
                     </button>
@@ -226,8 +248,8 @@ export function NewFileDialog({ open, onClose, onCreate, currentProjectId, avail
           )}
 
           <div>
-            <label className="block text-[10px] font-bold text-[var(--text-secondary)] tracking-widest mb-1.5">
-              CONTENT ({format === "html" ? "HTML" : format === "mmd" ? "MERMAID" : "MARKDOWN"})
+            <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1.5">
+              Content ({format === "html" ? "HTML" : format === "mmd" ? "Mermaid" : "Markdown"})
             </label>
             <textarea
               value={content}
@@ -239,26 +261,26 @@ export function NewFileDialog({ open, onClose, onCreate, currentProjectId, avail
                     ? "graph TD\n  A --> B"
                     : "# Introduction\nStart typing here..."
               }
-              rows={8}
-              className="w-full bg-[var(--bg-secondary)] border border-[var(--border)] rounded px-3 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-amber-accent/50 font-mono resize-none"
+              rows={7}
+              className="input w-full font-mono text-xs resize-none"
             />
           </div>
         </div>
 
-        <div className="flex justify-end gap-3 mt-5">
+        <div className="flex justify-end gap-2.5 mt-5">
           <button
             type="button"
             onClick={onClose}
-            className="btn btn-md"
+            className="btn btn-md btn-outline"
           >
-            CANCEL
+            Cancel
           </button>
           <button
             type="submit"
-            disabled={loading || !title.trim() || (isKb && (!folder || !kind))}
-            className="btn btn-md"
+            disabled={loading || !title.trim() || (isKb && !folder)}
+            className="btn btn-md btn-primary"
           >
-            {loading ? "CREATING..." : "CREATE FILE"}
+            {loading ? "Creating..." : "Create file"}
           </button>
         </div>
       </form>

@@ -1,5 +1,19 @@
 # Changelog
 
+## 8.0.0 (2026-11-29)
+
+### Added
+
+- **Persistent desktop `AppRail` navigation & Focus Mode.** Added a slim vertical `AppRail` across Vault (`/`), Knowledge Graph (`/graph`), Calendar (`/calendar`), Knowledge Hygiene (`/hygiene`), Conflict Manager (`/conflicts`), and Brain & Sync (`/brain`), plus Focus Mode (`Ctrl/Cmd+\`) and collapsible `ThreePane` sidebars.
+- **Interactive Home Dashboard (`WelcomeBanner`).** Added Quick Actions (`New File`, `Open Graph`, `Open Calendar`, `Knowledge Hygiene`), Vault Pulse status cards, a **Continue Reading** recent-files grid, and direct **Edit Profile** / **Set Up Profile** / **Resolve in Calendar** / **+ Add Event** actions.
+- **Split-view Markdown Editor, Formatting Toolbar & History Diff Preview.** Added a formatting toolbar (`H2`, `Bold`, `Italic`, `Code`, `List`, `Checklist`, `Link`, `Table`), `Ctrl/Cmd+S` save shortcut (with concurrent-save guard), live `Split` preview mode, discard confirmation on tab switching, an Outline (TOC) popover with deduplicated heading slugs, tag autocomplete + clickable tag filters, and inline commit **Preview diff** backed by `GET /api/files/[id]/history/diff`.
+
+### Changed
+
+- **Refined Blueprint × Ember visual system & light-mode prose legibility.** Replaced the blanket dark-mode zero-radius override with subtle rounded geometry, softened borders, added semantic prose heading/strong tokens for WCAG AA+ contrast in light mode, unified `.btn-primary` / `.btn-secondary` / `.btn-destructive` / `.input` styles, and constrained prose line length (`max-w-[74ch]`).
+- **Streamlined `TopBar`, `FolderTree`, `FileList`, and modals.** Decluttered `TopBar`, preserved authentic filename/tag casing and decoupled chevron expand/select in `FolderTree` with accurate project counts, kept `FileListFilter` visible with hover star/download/delete actions (with confirmation), redesigned `NewFileDialog` (`Note`/`Dictionary` cards), converted `DocsModal` to a grouped left-sidebar layout, added a 3-step progress bar and progressive profile details to `FirstRunWizard`, and tucked advanced network fields on `/login`.
+- **Unified specialized pages.** Added `AppRail` and consistent headers across `/graph` (floating glass HUD), `/hygiene` (clickable issue KPI cards), `/calendar`, `/conflicts`, and `/brain` (connection status pill, copyable Share IDs, and themed controls).
+
 ## 7.4.3 (2026-11-29)
 
 ### Changed

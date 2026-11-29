@@ -9,6 +9,7 @@ import { UploadFilesDialog } from "./upload-files-dialog";
 import { ClipUrlDialog } from "./clip-url-dialog";
 import { OnboardModal } from "./onboard-modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DeleteConfirmDialog } from "@/components/content/delete-confirm-dialog";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
 import { isRootKnowledgeFolder } from "@/lib/kb-layout";
@@ -57,6 +58,8 @@ interface FileListProps {
   onOnboarded?: () => void;
   refreshing?: boolean;
   onNewFile: () => void;
+  onToggleFavorite?: (fileId: number, next: boolean) => void;
+  onDeleteFile?: (fileId: number) => void | Promise<void>;
   showJournal?: boolean;
 }
 
@@ -81,6 +84,8 @@ export function FileList({
   onOnboarded,
   refreshing,
   onNewFile,
+  onToggleFavorite,
+  onDeleteFile,
   showJournal = false,
 }: FileListProps) {
   const [filter, setFilter] = useState("");
@@ -92,6 +97,8 @@ export function FileList({
   const [clipDialogOpen, setClipDialogOpen] = useState(false);
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(FILE_LIST_PAGE_SIZE);
+  const [pendingDeleteFile, setPendingDeleteFile] = useState<{ id: number; title: string } | null>(null);
+  const [deletingFile, setDeletingFile] = useState(false);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -215,13 +222,13 @@ export function FileList({
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center gap-1.5 px-1.5 py-1.5 border-b border-[var(--border)]">
-        <div className="flex-1">
+      <div className="flex items-center gap-1.5 px-2 py-2 border-b border-[var(--border)] bg-[var(--bg-secondary)]/30">
+        <div>
           <DropdownMenu
             align="start"
             trigger={
-              <button type="button" className="btn btn-sm w-full" title="Add content to the knowledge base">
-                New <span className="opacity-60 text-xs">▾</span>
+              <button type="button" className="btn btn-sm btn-primary" title="Add content to the knowledge base">
+                + New <span className="opacity-80 text-xs">▾</span>
               </button>
             }
             items={[
@@ -232,11 +239,11 @@ export function FileList({
           />
         </div>
         {selectedSection === "projects" && selectedProject && (
-          <div className="flex-1">
+          <div>
             <DropdownMenu
               align="start"
               trigger={
-                <button type="button" className="btn btn-sm w-full" title="Project actions">
+                <button type="button" className="btn btn-sm btn-outline" title="Project actions">
                   Project <span className="opacity-60 text-xs">▾</span>
                 </button>
               }
@@ -268,20 +275,20 @@ export function FileList({
         <button
           type="button"
           onClick={() => { setSelectMode((v) => !v); setSelectedIds(new Set()); }}
-          className="btn btn-sm flex-1"
+          className={`btn btn-sm ml-auto ${selectMode ? "bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border-strong)]" : "btn-outline"}`}
           title="Toggle multi-select"
         >
-          {selectMode ? "Selected" : "Select"}
+          {selectMode ? "Done" : "Select"}
         </button>
         <button
           type="button"
           onClick={onRefresh}
           disabled={refreshing}
-          className={`btn btn-sm ${refreshing ? "opacity-50" : ""}`}
+          className={`btn btn-icon-sm btn-outline ${refreshing ? "opacity-50" : ""}`}
           title="Refresh (scan disk for changes)"
           aria-label="Refresh"
         >
-          {refreshing ? "..." : <RotateCw className="w-4 h-4" aria-hidden />}
+          <RotateCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
         </button>
       </div>
       {selectedSection === "projects" && selectedProject && selectedProject.agent_rules && selectedProject.agent_rules.status !== "up_to_date" && (
@@ -320,7 +327,7 @@ export function FileList({
           </select>
         </div>
       </div>
-      {(files.length > 10 || filter.trim() !== "") && (
+      {selectedSection && (
         <FileListFilter value={filter} onChange={setFilter} />
       )}
 
@@ -424,6 +431,8 @@ export function FileList({
                 onClick={() => onSelectFile(file.id)}
                 estTokens={file.est_tokens}
                 favorite={file.favorite}
+                onToggleFavorite={onToggleFavorite}
+                onDelete={onDeleteFile ? () => setPendingDeleteFile({ id: file.id, title: file.title }) : undefined}
                 tags={file.tags ?? undefined}
                 contentClass={file.content_class ?? null}
                 selectMode={selectMode}
@@ -479,11 +488,11 @@ export function FileList({
                   <div className="h-px w-16 bg-[var(--border)]" />
                   <button
                     onClick={onDeleteFolder}
-                    className="px-6 py-2.5 bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger)]/30 rounded-lg text-sm font-bold hover:bg-[var(--danger)]/20 transition-all btn-press shadow-sm"
+                    className="btn btn-md btn-outline btn-destructive"
                   >
-                    DELETE THIS FOLDER
+                    Delete this folder
                   </button>
-                  <p className="text-[11px] text-[var(--muted)] uppercase tracking-widest font-bold">Permanent Action</p>
+                  <p className="text-[11px] text-[var(--muted)]">Permanent action</p>
                 </div>
               ) : undefined
             }
@@ -518,6 +527,22 @@ export function FileList({
           onOnboarded={() => { (onOnboarded ?? onRefresh)(); }}
         />
       )}
+      <DeleteConfirmDialog
+        open={pendingDeleteFile !== null}
+        title={pendingDeleteFile?.title ?? ""}
+        onClose={() => { if (!deletingFile) setPendingDeleteFile(null); }}
+        loading={deletingFile}
+        onConfirm={async () => {
+          if (!pendingDeleteFile || !onDeleteFile) return;
+          setDeletingFile(true);
+          try {
+            await onDeleteFile(pendingDeleteFile.id);
+            setPendingDeleteFile(null);
+          } finally {
+            setDeletingFile(false);
+          }
+        }}
+      />
     </div>
   );
 }
