@@ -2404,9 +2404,10 @@ server.tool(
     duplicate_threshold: z.number().min(0.5).max(1).optional().describe("mode='hygiene' only: cosine similarity threshold for near-duplicates (default 0.86)."),
     overlap_threshold: z.number().min(0.5).max(1).optional().describe("mode='hygiene' only: cosine similarity threshold for note-vs-dictionary overlaps (default 0.78)."),
     include_journal: z.boolean().optional().describe("mode='hygiene' only: include journal files in hygiene checks (default false)."),
+    include_dismissed: z.boolean().optional().describe("mode='hygiene' only: include dismissed findings (default false)."),
     backfill_embeddings: z.boolean().optional().describe("mode='hygiene' only: lazily chunk and embed unindexed files before scanning (default false)."),
   },
-  async ({ mode, project_id, top_tags, include_token_total, since, include_tags, limit, duplicate_threshold, overlap_threshold, include_journal, backfill_embeddings }) => {
+  async ({ mode, project_id, top_tags, include_token_total, since, include_tags, limit, duplicate_threshold, overlap_threshold, include_journal, include_dismissed, backfill_embeddings }) => {
     if (mode === "hygiene") {
       try {
         const report = await analyzeKnowledgeHygiene({
@@ -2414,6 +2415,7 @@ server.tool(
           ...(duplicate_threshold !== undefined ? { duplicate_threshold } : {}),
           ...(overlap_threshold !== undefined ? { overlap_threshold } : {}),
           ...(include_journal !== undefined ? { include_journal } : {}),
+          ...(include_dismissed !== undefined ? { include_dismissed } : {}),
           ...(backfill_embeddings !== undefined ? { backfill_embeddings } : {}),
           ...(limit !== undefined ? { limit } : {}),
         });

@@ -44,6 +44,8 @@ describe("graph API route (GET /api/graph)", () => {
     expect(defaultNodeIds).toContain(referencing.id);
     expect(defaultNodeIds).not.toContain(journalEntry.id);
     expect(defaultBody.tags).toEqual(["security"]);
+    expect(Array.isArray(defaultBody.projects)).toBe(true);
+    expect(defaultBody.nodes.find((n: any) => n.id === target.id)?.updated_at).toBeTruthy();
     expect(
       defaultBody.edges.some(
         (e: any) =>

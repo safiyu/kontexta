@@ -6,6 +6,15 @@ import { createDatabase, closeDatabase } from "../../src/db/index.js";
 import { createFile } from "../../src/files/index.js";
 import { registerProject } from "../../src/metadata/index.js";
 import { analyzeKnowledgeHygiene } from "../../src/retrieval/hygiene.js";
+import {
+  dismissHygieneItem,
+  editStaleReferenceLine,
+  replaceStaleReference,
+  resolveDuplicateFiles,
+  undismissHygieneItem,
+} from "../../src/retrieval/hygiene-actions.js";
+import { readFile } from "../../src/files/index.js";
+import { addTags, getTagsForFiles } from "../../src/metadata/index.js";
 import type { EmbedFn } from "../../src/inference/embeddings.js";
 
 const fakeEmbed: EmbedFn = async (texts) =>
@@ -119,5 +128,156 @@ describe("retrieval/hygiene", () => {
     expect(report.summary.stale_references_count).toBe(2);
     expect(report.stale_references).toHaveLength(1);
     expect(report.stale_references[0].referenced_path).toBe("src/missing-one.ts");
+  });
+
+  it("suggests replacement paths for moved repo files and supports replace/edit/dismiss/merge actions", async () => {
+    mkdirSync(join(repoDir, "src", "features"), { recursive: true });
+    writeFileSync(join(repoDir, "src", "features", "auth.ts"), "export const auth = true;\n");
+    registerProject("demo-repo", repoDir);
+
+    const refDoc = await createFile({
+      title: "Moved Path Doc",
+      content: [
+        "See `src/auth.ts#token` and [auth](src/auth.ts:12) for setup.",
+        "```ts",
+        "// keep `src/auth.ts` inside code fence",
+        "```",
+        "Check `src/unrelated-zzz-missing.ts` as well.",
+      ].join("\n"),
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const otherDoc = await createFile({
+      title: "Second Auth Doc",
+      content: "Also links to `./src/auth.ts`.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const report = await analyzeKnowledgeHygiene();
+    const movedRef = report.stale_references.find(
+      (s) => s.file_id === refDoc.id && s.referenced_path === "src/auth.ts"
+    );
+    expect(movedRef).toBeTruthy();
+    expect(movedRef?.suggestions).toContain("src/features/auth.ts");
+    expect(movedRef?.line_context).toContain("src/auth.ts#token");
+
+    const unrelatedRef = report.stale_references.find(
+      (s) => s.referenced_path === "src/unrelated-zzz-missing.ts"
+    );
+    expect(unrelatedRef?.suggestions).toEqual([]);
+
+    // Dismiss & restore
+    dismissHygieneItem("stale", unrelatedRef!.item_key, "example only");
+    const afterDismiss = await analyzeKnowledgeHygiene();
+    expect(afterDismiss.summary.dismissed_count).toBe(1);
+    expect(afterDismiss.stale_references.some((s) => s.item_key === unrelatedRef!.item_key)).toBe(false);
+
+    const withDismissed = await analyzeKnowledgeHygiene({ include_dismissed: true });
+    expect(withDismissed.stale_references.find((s) => s.item_key === unrelatedRef!.item_key)?.dismissed).toBe(true);
+    expect(undismissHygieneItem("stale", unrelatedRef!.item_key)).toBe(true);
+
+    // Replace stale reference across both docs (skipping fenced code block)
+    const replaceRes = await replaceStaleReference({
+      fileId: refDoc.id,
+      oldPath: "src/auth.ts",
+      newPath: "src/features/auth.ts",
+      applyToAllFiles: true,
+      dataDir,
+    });
+    expect(replaceRes.total_replacements).toBe(3);
+    expect(readFile(refDoc.id).content).toContain("`src/features/auth.ts#token`");
+    expect(readFile(refDoc.id).content).toContain("[auth](src/features/auth.ts:12)");
+    expect(readFile(refDoc.id).content).toContain("// keep `src/auth.ts` inside code fence");
+    expect(readFile(otherDoc.id).content).toContain("`./src/features/auth.ts`");
+
+    // Edit/remove line
+    await editStaleReferenceLine({
+      fileId: refDoc.id,
+      line: 5,
+      action: "remove_line",
+      dataDir,
+    });
+    expect(readFile(refDoc.id).content).not.toContain("src/unrelated-zzz-missing.ts");
+
+    // Merge duplicates with tag migration
+    const keepDoc = await createFile({
+      title: "Canonical Spec",
+      content: "Primary architecture rules.",
+      destination: "knowledge",
+      folder: "knowledge/dictionary",
+      dataDir,
+    });
+    const dupDoc = await createFile({
+      title: "Extra Spec",
+      content: "Extra notes to fold in.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+    addTags(keepDoc.id, ["arch"]);
+    addTags(dupDoc.id, ["arch", "security"]);
+
+    const merged = await resolveDuplicateFiles({
+      keepId: keepDoc.id,
+      removeId: dupDoc.id,
+      mode: "merge",
+      dataDir,
+    });
+    expect(merged.copied_tags).toEqual(["security"]);
+    expect(readFile(keepDoc.id).content).toContain("Extra notes to fold in.");
+    expect(getTagsForFiles([keepDoc.id]).get(keepDoc.id)).toEqual(expect.arrayContaining(["arch", "security"]));
+    expect(() => readFile(dupDoc.id)).toThrow();
+  });
+
+  it("handles $ tokens and combined :line#anchor in replacePathInMarkdown and cleans dismissals on duplicate resolve", async () => {
+    const dollarDoc = await createFile({
+      title: "Route Refs",
+      content: "See `src/auth.ts:42#top` and [link](src/auth.ts).",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const rep = await replaceStaleReference({
+      fileId: dollarDoc.id,
+      oldPath: "src/auth.ts",
+      newPath: "src/routes/$id.tsx",
+      dataDir,
+    });
+    expect(rep.total_replacements).toBe(2);
+    expect(readFile(dollarDoc.id).content).toBe(
+      "See `src/routes/$id.tsx:42#top` and [link](src/routes/$id.tsx)."
+    );
+
+    const a = await createFile({
+      title: "Cleanup A",
+      content: "Alpha rules.",
+      destination: "knowledge",
+      folder: "knowledge/dictionary",
+      dataDir,
+    });
+    const b = await createFile({
+      title: "Cleanup B",
+      content: "Beta rules.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+    const pairKey = `${Math.min(a.id, b.id)}:${Math.max(a.id, b.id)}`;
+    dismissHygieneItem("duplicate", pairKey, "temp");
+
+    await resolveDuplicateFiles({
+      keepId: a.id,
+      removeId: b.id,
+      mode: "keep",
+      dataDir,
+    });
+
+    const after = await analyzeKnowledgeHygiene({ include_dismissed: true });
+    expect(after.summary.dismissed_count).toBe(0);
   });
 });

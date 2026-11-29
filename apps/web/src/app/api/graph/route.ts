@@ -25,14 +25,28 @@ export async function GET(req: NextRequest) {
 
   const db = getDatabase();
   let sql =
-    "SELECT id, title, path, project_id, storage_type, content_class, updated_at FROM files";
+    "SELECT id, title, path, project_id, storage_type, content_class, updated_at FROM files WHERE 1=1";
   const params: any[] = [];
 
   if (projectParam === "kb") {
-    sql += " WHERE project_id IS NULL";
+    sql += " AND project_id IS NULL";
   } else if (projectParam !== null && /^\d+$/.test(projectParam)) {
-    sql += " WHERE project_id = ?";
+    sql += " AND project_id = ?";
     params.push(Number(projectParam));
+  }
+
+  if (!includeJournal) {
+    sql += ` AND NOT (
+      COALESCE(content_class, '') = 'journal'
+      OR (
+        project_id IS NULL
+        AND (
+          path LIKE '%/knowledge/journal/%'
+          OR path LIKE '%\\knowledge\\journal\\%'
+          OR path LIKE 'knowledge/journal/%'
+        )
+      )
+    )`;
   }
 
   sql += " ORDER BY updated_at DESC, id DESC LIMIT 150";
@@ -56,6 +70,7 @@ export async function GET(req: NextRequest) {
       storage_type: r.storage_type,
       content_class: r.content_class,
       tags,
+      updated_at: r.updated_at,
     };
   });
 
@@ -141,9 +156,14 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const projects = db
+    .prepare("SELECT id, name FROM projects ORDER BY name ASC")
+    .all() as Array<{ id: number; name: string }>;
+
   return NextResponse.json({
     nodes,
     edges,
     tags: Array.from(allTags).sort(),
+    projects,
   });
 }

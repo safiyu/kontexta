@@ -2,30 +2,124 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CalendarDays, CopyCheck, ExternalLink, FileWarning, Layers, Sparkles } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  CalendarDays,
+  Copy,
+  CopyCheck,
+  ExternalLink,
+  EyeOff,
+  FileWarning,
+  Layers,
+  Pencil,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
-import type { HygieneReport } from "kxta-core";
+import type { HygieneFileSummary, HygieneIssueKind, HygieneReport } from "kxta-core";
+import { Dialog } from "@/components/ui/dialog";
 
 type Tab = "duplicates" | "overlaps" | "stale";
+
+interface CompareModalState {
+  kind: "duplicate" | "overlap";
+  itemKey: string;
+  similarity: number;
+  fileA: HygieneFileSummary;
+  fileB: HygieneFileSummary;
+  defaultKeep: "a" | "b";
+}
+
+interface LoadedFileDetail {
+  id: number;
+  title: string;
+  path: string;
+  content_class?: string | null;
+  content: string;
+  tags: string[];
+}
+
+function dupKey(idA: number, idB: number, itemKey?: string): string {
+  return itemKey || `${Math.min(idA, idB)}:${Math.max(idA, idB)}`;
+}
+
+function overlapKey(noteId: number, dictId: number, itemKey?: string): string {
+  return itemKey || `${noteId}:${dictId}`;
+}
+
+function staleKey(fileId: number, referencedPath: string, itemKey?: string): string {
+  return itemKey || `${fileId}:${referencedPath}`;
+}
+
+function buildDefaultMergedText(
+  keep: LoadedFileDetail | null,
+  remove: LoadedFileDetail | null
+): string {
+  if (!keep) return "";
+  if (!remove) return keep.content;
+  return `${keep.content.trimEnd()}\n\n---\n\n## Merged from ${remove.title}\n\n${remove.content.trim()}\n`;
+}
 
 export function HygieneClient() {
   const router = useRouter();
   const [report, setReport] = useState<HygieneReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [building, setBuilding] = useState(false);
+  const [resolving, setResolving] = useState(false);
   const [includeJournal, setIncludeJournal] = useState(false);
+  const [includeDismissed, setIncludeDismissed] = useState(false);
   const [tab, setTab] = useState<Tab>("duplicates");
+
+  // Compare & Merge modal state
+  const [compareModal, setCompareModal] = useState<CompareModalState | null>(null);
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [fileDetailA, setFileDetailA] = useState<LoadedFileDetail | null>(null);
+  const [fileDetailB, setFileDetailB] = useState<LoadedFileDetail | null>(null);
+  const [keepSide, setKeepSide] = useState<"a" | "b">("a");
+  const [copyTags, setCopyTags] = useState(true);
+  const [mergedText, setMergedText] = useState("");
+  const [mergeMode, setMergeMode] = useState<"compare" | "merge">("compare");
+
+  // Inline line edit state for Stale References
+  const [editingLineKey, setEditingLineKey] = useState<string | null>(null);
+  const [editingLineText, setEditingLineText] = useState("");
+  const [editingLineLoading, setEditingLineLoading] = useState(false);
+
   const includeJournalRef = useRef(includeJournal);
   includeJournalRef.current = includeJournal;
+  const includeDismissedRef = useRef(includeDismissed);
+  includeDismissedRef.current = includeDismissed;
   const reportAbortRef = useRef<AbortController | null>(null);
+  const compareAbortRef = useRef<AbortController | null>(null);
+  const editLineAbortRef = useRef<AbortController | null>(null);
 
-  const fetchReport = useCallback(async (withJournal: boolean) => {
+  useEffect(() => {
+    return () => {
+      compareAbortRef.current?.abort();
+      editLineAbortRef.current?.abort();
+    };
+  }, []);
+
+  const closeCompareModal = useCallback(() => {
+    compareAbortRef.current?.abort();
+    compareAbortRef.current = null;
+    setCompareLoading(false);
+    setCompareModal(null);
+  }, []);
+
+  const fetchReport = useCallback(async (withJournal: boolean, withDismissed: boolean) => {
     reportAbortRef.current?.abort();
     const controller = new AbortController();
     reportAbortRef.current = controller;
     setLoading(true);
     try {
-      const url = withJournal ? "/api/hygiene?include_journal=1" : "/api/hygiene";
+      const params = new URLSearchParams();
+      if (withJournal) params.set("include_journal", "1");
+      if (withDismissed) params.set("include_dismissed", "1");
+      const qs = params.toString();
+      const url = qs ? `/api/hygiene?${qs}` : "/api/hygiene";
       const res = await fetch(url, { cache: "no-store", signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as HygieneReport;
@@ -43,11 +137,39 @@ export function HygieneClient() {
   }, []);
 
   useEffect(() => {
-    void fetchReport(includeJournal);
+    void fetchReport(includeJournal, includeDismissed);
     return () => {
       reportAbortRef.current?.abort();
     };
-  }, [fetchReport, includeJournal]);
+  }, [fetchReport, includeJournal, includeDismissed]);
+
+  const callResolveApi = async (
+    payload: Record<string, unknown>,
+    successMsg: string
+  ): Promise<boolean> => {
+    if (resolving) return false;
+    setResolving(true);
+    try {
+      const res = await fetch("/api/hygiene/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body?.error ?? `HTTP ${res.status}`);
+        return false;
+      }
+      toast.success(successMsg);
+      await fetchReport(includeJournalRef.current, includeDismissedRef.current);
+      return true;
+    } catch (e: any) {
+      toast.error(`Action failed: ${e?.message ?? "Network error"}`);
+      return false;
+    } finally {
+      setResolving(false);
+    }
+  };
 
   const handleBuildEmbeddings = async () => {
     if (building) return;
@@ -67,12 +189,197 @@ export function HygieneClient() {
             (body.pending_chunks ? ` (${body.pending_chunks} remaining)` : "")
         );
       }
-      await fetchReport(includeJournalRef.current);
+      await fetchReport(includeJournalRef.current, includeDismissedRef.current);
     } catch (e: any) {
       toast.error(`Failed to build embeddings: ${e?.message ?? "Network error"}`);
     } finally {
       setBuilding(false);
     }
+  };
+
+  const openCompareModal = async (cfg: CompareModalState) => {
+    compareAbortRef.current?.abort();
+    const controller = new AbortController();
+    compareAbortRef.current = controller;
+
+    setCompareModal(cfg);
+    setKeepSide(cfg.defaultKeep);
+    setCopyTags(true);
+    setMergeMode("compare");
+    setFileDetailA(null);
+    setFileDetailB(null);
+    setMergedText("");
+    setCompareLoading(true);
+    try {
+      const [resA, resB] = await Promise.all([
+        fetch(`/api/files/${cfg.fileA.id}`, { cache: "no-store", signal: controller.signal }),
+        fetch(`/api/files/${cfg.fileB.id}`, { cache: "no-store", signal: controller.signal }),
+      ]);
+      if (!resA.ok || !resB.ok) {
+        throw new Error("Could not load file contents");
+      }
+      const [a, b] = (await Promise.all([resA.json(), resB.json()])) as [
+        LoadedFileDetail,
+        LoadedFileDetail,
+      ];
+      if (compareAbortRef.current !== controller || controller.signal.aborted) return;
+      setFileDetailA(a);
+      setFileDetailB(b);
+      const keep = cfg.defaultKeep === "a" ? a : b;
+      const remove = cfg.defaultKeep === "a" ? b : a;
+      setMergedText(buildDefaultMergedText(keep, remove));
+    } catch (e: any) {
+      if (e?.name === "AbortError" || controller.signal.aborted) return;
+      toast.error(e?.message ?? "Failed to load files for comparison");
+      if (compareAbortRef.current === controller) setCompareModal(null);
+    } finally {
+      if (compareAbortRef.current === controller && !controller.signal.aborted) {
+        setCompareLoading(false);
+      }
+    }
+  };
+
+  const openEditLine = async (
+    key: string,
+    fileId: number,
+    lineNum: number,
+    fallbackText: string
+  ) => {
+    editLineAbortRef.current?.abort();
+    const controller = new AbortController();
+    editLineAbortRef.current = controller;
+
+    setEditingLineKey(key);
+    setEditingLineText(fallbackText);
+    setEditingLineLoading(true);
+    try {
+      const res = await fetch(`/api/files/${fileId}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (editLineAbortRef.current !== controller || controller.signal.aborted) return;
+      if (typeof data?.content === "string") {
+        const lines = data.content.replace(/\r\n/g, "\n").split("\n");
+        const rawLine = lines[lineNum - 1];
+        if (typeof rawLine === "string") {
+          setEditingLineText(rawLine);
+        }
+      }
+    } catch {
+      // Keep fallback text
+    } finally {
+      if (editLineAbortRef.current === controller && !controller.signal.aborted) {
+        setEditingLineLoading(false);
+      }
+    }
+  };
+
+  const handleSwapSurvivor = (nextSide: "a" | "b") => {
+    setKeepSide(nextSide);
+    const keep = nextSide === "a" ? fileDetailA : fileDetailB;
+    const remove = nextSide === "a" ? fileDetailB : fileDetailA;
+    setMergedText(buildDefaultMergedText(keep, remove));
+  };
+
+  const copyText = async (prompt: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      toast.success(label);
+    } catch {
+      toast.error("Clipboard unavailable in this browser context");
+    }
+  };
+
+  const copyPairPrompt = (
+    kind: "duplicate" | "overlap",
+    fileA: HygieneFileSummary,
+    fileB: HygieneFileSummary
+  ) => {
+    const prompt =
+      kind === "overlap"
+        ? `Review Kontexta note #${fileA.id} ("${fileA.title}", ${fileA.path}) and dictionary #${fileB.id} ("${fileB.title}", ${fileB.path}). Read both via files_read, synthesize any missing facts from the note into the dictionary via files_update, migrate unique tags via tags_add, and delete the redundant note via files_delete.`
+        : `Review duplicate Kontexta files #${fileA.id} ("${fileA.title}", ${fileA.path}) and #${fileB.id} ("${fileB.title}", ${fileB.path}). Read both via files_read, merge unique details into the primary file via files_update, preserve tags via tags_add, and delete the duplicate via files_delete.`;
+    void copyText(prompt, "Copied agent prompt to clipboard");
+  };
+
+  const copyStalePrompt = (
+    fileId: number,
+    title: string,
+    line: number,
+    referencedPath: string,
+    projectName: string,
+    suggestions: string[]
+  ) => {
+    const sugHint =
+      suggestions.length > 0
+        ? ` Candidate live paths in ${projectName}: ${suggestions.join(", ")}.`
+        : "";
+    const prompt = `Inspect Kontexta file #${fileId} ("${title}") around line ${line}, where "${referencedPath}" appears stale in project "${projectName}".${sugHint} Verify whether the file was renamed or removed in the repo, then update file #${fileId} via files_update (or explain if the mention should be removed).`;
+    void copyText(prompt, "Copied agent prompt to clipboard");
+  };
+
+  const copyTabAgentPrompt = () => {
+    if (!report) return;
+    if (tab === "duplicates") {
+      if (report.duplicates.length === 0) {
+        toast.error("No near-duplicates in current view");
+        return;
+      }
+      const list = report.duplicates
+        .slice(0, 15)
+        .map(
+          (d) =>
+            `- #${d.file_a.id} "${d.file_a.title}" <-> #${d.file_b.id} "${d.file_b.title}" (${Math.round(d.similarity * 100)}%)`
+        )
+        .join("\n");
+      void copyText(
+        `Deduplicate these Kontexta files using files_read, files_update, tags_add, and files_delete (ask before deleting if anything looks distinct):\n${list}`,
+        "Copied duplicates prompt to clipboard"
+      );
+      return;
+    }
+    if (tab === "overlaps") {
+      if (report.dictionary_overlaps.length === 0) {
+        toast.error("No dictionary overlaps in current view");
+        return;
+      }
+      const list = report.dictionary_overlaps
+        .slice(0, 15)
+        .map(
+          (o) =>
+            `- Note #${o.note.id} "${o.note.title}" -> Dictionary #${o.dictionary.id} "${o.dictionary.title}" (${Math.round(o.similarity * 100)}%)`
+        )
+        .join("\n");
+      void copyText(
+        `Consolidate these overlapping Kontexta notes into their authoritative dictionary files via files_read, files_update, tags_add, and files_delete:\n${list}`,
+        "Copied overlaps prompt to clipboard"
+      );
+      return;
+    }
+    if (report.stale_references.length === 0) {
+      toast.error("No stale references in current view");
+      return;
+    }
+    const list = report.stale_references
+      .slice(0, 15)
+      .map(
+        (s) =>
+          `- File #${s.file_id} ("${s.file_title}", L${s.line}): "${s.referenced_path}" in ${s.project_name}${s.suggestions?.length ? ` (candidates: ${s.suggestions.join(", ")})` : ""}`
+      )
+      .join("\n");
+    void copyText(
+      `Verify and fix these stale project file references across Kontexta files using files_read and files_update:\n${list}`,
+      "Copied stale-references prompt to clipboard"
+    );
+  };
+
+  const handleDismiss = async (kind: HygieneIssueKind, itemKey: string, dismissed?: boolean) => {
+    await callResolveApi(
+      { action: dismissed ? "undismiss" : "dismiss", kind, item_key: itemKey },
+      dismissed ? "Finding restored" : "Finding dismissed"
+    );
   };
 
   const stats = report?.embedding_stats;
@@ -81,9 +388,18 @@ export function HygieneClient() {
       ? Math.round((stats.embedded_chunks / stats.total_chunks) * 100)
       : 0;
 
+  // Count how many stale references share each missing path (for "Replace in all N docs")
+  const stalePathCounts = new Map<string, number>();
+  for (const sr of report?.stale_references ?? []) {
+    stalePathCounts.set(sr.referenced_path, (stalePathCounts.get(sr.referenced_path) ?? 0) + 1);
+  }
+
+  const survivorDetail = keepSide === "a" ? fileDetailA : fileDetailB;
+  const redundantDetail = keepSide === "a" ? fileDetailB : fileDetailA;
+
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]">
-      <header className="h-14 px-4 border-b border-[var(--border)] bg-[var(--bg-secondary)]/80 backdrop-blur-xl flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <header className="h-auto min-h-14 py-2 px-4 border-b border-[var(--border)] bg-[var(--bg-secondary)]/80 backdrop-blur-xl flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -99,7 +415,7 @@ export function HygieneClient() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setIncludeJournal((v) => !v)}
@@ -108,6 +424,24 @@ export function HygieneClient() {
           >
             <CalendarDays className="w-3.5 h-3.5" aria-hidden />
             Journal
+          </button>
+          <button
+            type="button"
+            onClick={() => setIncludeDismissed((v) => !v)}
+            aria-pressed={includeDismissed}
+            className={`btn btn-sm text-xs inline-flex items-center gap-1 ${includeDismissed ? "border-[var(--accent)] text-[var(--accent)]" : ""}`}
+          >
+            <EyeOff className="w-3.5 h-3.5" aria-hidden />
+            Dismissed{report?.summary.dismissed_count ? ` (${report.summary.dismissed_count})` : ""}
+          </button>
+          <button
+            type="button"
+            onClick={copyTabAgentPrompt}
+            className="btn btn-sm text-xs inline-flex items-center gap-1"
+            title="Copy AI cleanup prompt for active tab"
+          >
+            <Copy className="w-3.5 h-3.5" aria-hidden />
+            Copy Agent Prompt
           </button>
           <button
             type="button"
@@ -149,7 +483,7 @@ export function HygieneClient() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 border-b border-[var(--border)] pb-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-2">
           <button
             type="button"
             onClick={() => setTab("duplicates")}
@@ -180,44 +514,93 @@ export function HygieneClient() {
         ) : tab === "duplicates" ? (
           report?.duplicates.length ? (
             <div className="space-y-3">
-              {report.duplicates.map((pair, idx) => (
-                <div
-                  key={`${pair.file_a.id}-${pair.file_b.id}-${idx}`}
-                  className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-amber-accent/15 text-[var(--accent)] text-xs font-bold">
-                        {Math.round(pair.similarity * 100)}% similar
-                      </span>
-                      <span className="text-sm font-semibold truncate">
-                        #{pair.file_a.id} {pair.file_a.title} ↔ #{pair.file_b.id} {pair.file_b.title}
-                      </span>
-                    </div>
-                    <div className="text-xs text-[var(--text-secondary)] truncate">
-                      {pair.file_a.path} · {pair.file_b.path}
+              {report.duplicates.map((pair, idx) => {
+                const key = dupKey(pair.file_a.id, pair.file_b.id, pair.item_key);
+                return (
+                  <div
+                    key={`${key}-${idx}`}
+                    className={`p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] flex flex-col gap-3 ${pair.dismissed ? "opacity-65" : ""}`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-amber-accent/15 text-[var(--accent)] text-xs font-bold">
+                            {Math.round(pair.similarity * 100)}% similar
+                          </span>
+                          {pair.dismissed && (
+                            <span className="px-2 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-secondary)] text-[10px] uppercase">
+                              Dismissed
+                            </span>
+                          )}
+                          <span className="text-sm font-semibold truncate">
+                            #{pair.file_a.id} {pair.file_a.title} ↔ #{pair.file_b.id} {pair.file_b.title}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[var(--text-secondary)] truncate">
+                          {pair.file_a.path} · {pair.file_b.path}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void openCompareModal({
+                              kind: "duplicate",
+                              itemKey: key,
+                              similarity: pair.similarity,
+                              fileA: pair.file_a,
+                              fileB: pair.file_b,
+                              defaultKeep: "a",
+                            })
+                          }
+                          className="btn btn-sm btn-primary inline-flex items-center gap-1"
+                        >
+                          <ArrowLeftRight className="w-3 h-3" aria-hidden />
+                          Compare & Merge
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyPairPrompt("duplicate", pair.file_a, pair.file_b)}
+                          className="btn btn-sm inline-flex items-center gap-1"
+                          title="Copy AI agent merge prompt"
+                        >
+                          <Copy className="w-3 h-3" aria-hidden />
+                          Prompt
+                        </button>
+                        <button
+                          type="button"
+                          disabled={resolving}
+                          onClick={() => void handleDismiss("duplicate", key, pair.dismissed)}
+                          className="btn btn-sm inline-flex items-center gap-1"
+                        >
+                          {pair.dismissed ? (
+                            <RotateCcw className="w-3 h-3" aria-hidden />
+                          ) : (
+                            <EyeOff className="w-3 h-3" aria-hidden />
+                          )}
+                          {pair.dismissed ? "Restore" : "Dismiss"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/?file=${pair.file_a.id}`)}
+                          className="btn btn-sm inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3" aria-hidden />
+                          Open #{pair.file_a.id}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/?file=${pair.file_b.id}`)}
+                          className="btn btn-sm inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3" aria-hidden />
+                          Open #{pair.file_b.id}
+                        </button>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/?file=${pair.file_a.id}`)}
-                      className="btn btn-sm inline-flex items-center gap-1"
-                    >
-                      <ExternalLink className="w-3 h-3" aria-hidden />
-                      Open #{pair.file_a.id}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/?file=${pair.file_b.id}`)}
-                      className="btn btn-sm inline-flex items-center gap-1"
-                    >
-                      <ExternalLink className="w-3 h-3" aria-hidden />
-                      Open #{pair.file_b.id}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="py-14 flex flex-col items-center gap-2 text-[var(--text-secondary)]">
@@ -232,44 +615,92 @@ export function HygieneClient() {
         ) : tab === "overlaps" ? (
           report?.dictionary_overlaps.length ? (
             <div className="space-y-3">
-              {report.dictionary_overlaps.map((o, idx) => (
-                <div
-                  key={`${o.note.id}-${o.dictionary.id}-${idx}`}
-                  className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 text-xs font-bold">
-                        {Math.round(o.similarity * 100)}% overlap
-                      </span>
-                      <span className="text-sm font-semibold truncate">
-                        Note #{o.note.id} ({o.note.title}) ↔ Dictionary #{o.dictionary.id} ({o.dictionary.title})
-                      </span>
-                    </div>
-                    <div className="text-xs text-[var(--text-secondary)] truncate">
-                      {o.note.path} · {o.dictionary.path}
+              {report.dictionary_overlaps.map((o, idx) => {
+                const key = overlapKey(o.note.id, o.dictionary.id, o.item_key);
+                return (
+                  <div
+                    key={`${key}-${idx}`}
+                    className={`p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] flex flex-col gap-3 ${o.dismissed ? "opacity-65" : ""}`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 text-xs font-bold">
+                            {Math.round(o.similarity * 100)}% overlap
+                          </span>
+                          {o.dismissed && (
+                            <span className="px-2 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-secondary)] text-[10px] uppercase">
+                              Dismissed
+                            </span>
+                          )}
+                          <span className="text-sm font-semibold truncate">
+                            Note #{o.note.id} ({o.note.title}) ↔ Dictionary #{o.dictionary.id} ({o.dictionary.title})
+                          </span>
+                        </div>
+                        <div className="text-xs text-[var(--text-secondary)] truncate">
+                          {o.note.path} · {o.dictionary.path}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void openCompareModal({
+                              kind: "overlap",
+                              itemKey: key,
+                              similarity: o.similarity,
+                              fileA: o.note,
+                              fileB: o.dictionary,
+                              defaultKeep: "b",
+                            })
+                          }
+                          className="btn btn-sm btn-primary inline-flex items-center gap-1"
+                        >
+                          <ArrowLeftRight className="w-3 h-3" aria-hidden />
+                          Compare & Merge
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyPairPrompt("overlap", o.note, o.dictionary)}
+                          className="btn btn-sm inline-flex items-center gap-1"
+                        >
+                          <Copy className="w-3 h-3" aria-hidden />
+                          Prompt
+                        </button>
+                        <button
+                          type="button"
+                          disabled={resolving}
+                          onClick={() => void handleDismiss("overlap", key, o.dismissed)}
+                          className="btn btn-sm inline-flex items-center gap-1"
+                        >
+                          {o.dismissed ? (
+                            <RotateCcw className="w-3 h-3" aria-hidden />
+                          ) : (
+                            <EyeOff className="w-3 h-3" aria-hidden />
+                          )}
+                          {o.dismissed ? "Restore" : "Dismiss"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/?file=${o.note.id}`)}
+                          className="btn btn-sm inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3" aria-hidden />
+                          Open Note
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/?file=${o.dictionary.id}`)}
+                          className="btn btn-sm inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3" aria-hidden />
+                          Open Dictionary
+                        </button>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/?file=${o.note.id}`)}
-                      className="btn btn-sm inline-flex items-center gap-1"
-                    >
-                      <ExternalLink className="w-3 h-3" aria-hidden />
-                      Open Note
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/?file=${o.dictionary.id}`)}
-                      className="btn btn-sm inline-flex items-center gap-1"
-                    >
-                      <ExternalLink className="w-3 h-3" aria-hidden />
-                      Open Dictionary
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="py-14 flex flex-col items-center gap-2 text-[var(--text-secondary)]">
@@ -279,33 +710,230 @@ export function HygieneClient() {
           )
         ) : report?.stale_references.length ? (
           <div className="space-y-3">
-            {report.stale_references.map((sr, idx) => (
-              <div
-                key={`${sr.file_id}-${sr.referenced_path}-${idx}`}
-                className="p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <FileWarning className="w-4 h-4 text-amber-accent shrink-0" aria-hidden />
-                    <span className="text-sm font-semibold truncate">
-                      #{sr.file_id} {sr.file_title} (line {sr.line})
-                    </span>
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    Missing path <code className="text-[var(--accent)]">{sr.referenced_path}</code> in project{" "}
-                    <strong>{sr.project_name}</strong>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => router.push(`/?file=${sr.file_id}`)}
-                  className="btn btn-sm shrink-0 inline-flex items-center gap-1"
+            {report.stale_references.map((sr, idx) => {
+              const key = staleKey(sr.file_id, sr.referenced_path, sr.item_key);
+              const suggestions = sr.suggestions ?? [];
+              const docOccurrenceCount = stalePathCounts.get(sr.referenced_path) ?? 1;
+              const isEditing = editingLineKey === key;
+
+              return (
+                <div
+                  key={`${key}-${idx}`}
+                  className={`p-4 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] space-y-3 ${sr.dismissed ? "opacity-65" : ""}`}
                 >
-                  <ExternalLink className="w-3 h-3" aria-hidden />
-                  Open in Vault
-                </button>
-              </div>
-            ))}
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <FileWarning className="w-4 h-4 text-amber-accent shrink-0" aria-hidden />
+                        <span className="text-sm font-semibold truncate">
+                          #{sr.file_id} {sr.file_title} (line {sr.line})
+                        </span>
+                        {sr.dismissed && (
+                          <span className="px-2 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-secondary)] text-[10px] uppercase">
+                            Dismissed
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[var(--text-secondary)]">
+                        Missing path <code className="text-[var(--accent)]">{sr.referenced_path}</code> in project{" "}
+                        <strong>{sr.project_name}</strong>
+                      </div>
+                      {sr.line_context && (
+                        <pre className="text-xs font-mono bg-[var(--bg-primary)] border border-[var(--border)] rounded px-2.5 py-1.5 overflow-x-auto text-[var(--text-secondary)]">
+                          {sr.line_context}
+                        </pre>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isEditing) {
+                            editLineAbortRef.current?.abort();
+                            setEditingLineKey(null);
+                            setEditingLineLoading(false);
+                          } else {
+                            void openEditLine(
+                              key,
+                              sr.file_id,
+                              sr.line,
+                              sr.line_context || sr.referenced_path
+                            );
+                          }
+                        }}
+                        className="btn btn-sm inline-flex items-center gap-1"
+                      >
+                        <Pencil className="w-3 h-3" aria-hidden />
+                        Edit Line
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyStalePrompt(
+                            sr.file_id,
+                            sr.file_title,
+                            sr.line,
+                            sr.referenced_path,
+                            sr.project_name,
+                            suggestions
+                          )
+                        }
+                        className="btn btn-sm inline-flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3" aria-hidden />
+                        Prompt
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resolving}
+                        onClick={() => void handleDismiss("stale", key, sr.dismissed)}
+                        className="btn btn-sm inline-flex items-center gap-1"
+                      >
+                        {sr.dismissed ? (
+                          <RotateCcw className="w-3 h-3" aria-hidden />
+                        ) : (
+                          <EyeOff className="w-3 h-3" aria-hidden />
+                        )}
+                        {sr.dismissed ? "Restore" : "Dismiss"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/?file=${sr.file_id}`)}
+                        className="btn btn-sm shrink-0 inline-flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" aria-hidden />
+                        Open in Vault
+                      </button>
+                    </div>
+                  </div>
+
+                  {suggestions.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border)]/60">
+                      <span className="text-[11px] uppercase tracking-wider text-[var(--text-secondary)]">
+                        Suggested moves:
+                      </span>
+                      {suggestions.map((sug) => (
+                        <div key={sug} className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={resolving}
+                            onClick={() =>
+                              void callResolveApi(
+                                {
+                                  action: "replace_ref",
+                                  file_id: sr.file_id,
+                                  old_path: sr.referenced_path,
+                                  new_path: sug,
+                                },
+                                `Replaced ${sr.referenced_path} → ${sug}`
+                              )
+                            }
+                            className="btn btn-sm btn-primary text-xs"
+                          >
+                            Replace → {sug}
+                          </button>
+                          {docOccurrenceCount > 1 && (
+                            <button
+                              type="button"
+                              disabled={resolving}
+                              onClick={() =>
+                                void callResolveApi(
+                                  {
+                                    action: "replace_ref",
+                                    file_id: sr.file_id,
+                                    old_path: sr.referenced_path,
+                                    new_path: sug,
+                                    apply_to_all: true,
+                                    include_journal: includeJournalRef.current,
+                                  },
+                                  `Replaced ${sr.referenced_path} → ${sug} across matching docs`
+                                )
+                              }
+                              className="btn btn-sm text-xs"
+                              title={`Replace across all ${docOccurrenceCount} matching findings`}
+                            >
+                              All ({docOccurrenceCount})
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {isEditing && (
+                    <div className="pt-2 border-t border-[var(--border)]/60 space-y-2">
+                      <input
+                        type="text"
+                        value={editingLineText}
+                        onChange={(e) => setEditingLineText(e.target.value)}
+                        aria-label={`Edit line ${sr.line} of ${sr.file_title}`}
+                        className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-primary)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)]"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={resolving || editingLineLoading}
+                          onClick={async () => {
+                            const ok = await callResolveApi(
+                              {
+                                action: "edit_ref_line",
+                                file_id: sr.file_id,
+                                line: sr.line,
+                                line_action: "replace_line",
+                                new_line: editingLineText,
+                              },
+                              `Updated line ${sr.line} in #${sr.file_id}`
+                            );
+                            if (ok) {
+                              editLineAbortRef.current?.abort();
+                              setEditingLineKey(null);
+                            }
+                          }}
+                          className="btn btn-sm btn-primary text-xs"
+                        >
+                          {editingLineLoading ? "Loading…" : "Save Line"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={resolving}
+                          onClick={async () => {
+                            const ok = await callResolveApi(
+                              {
+                                action: "edit_ref_line",
+                                file_id: sr.file_id,
+                                line: sr.line,
+                                line_action: "remove_line",
+                              },
+                              `Removed line ${sr.line} from #${sr.file_id}`
+                            );
+                            if (ok) {
+                              editLineAbortRef.current?.abort();
+                              setEditingLineKey(null);
+                            }
+                          }}
+                          className="btn btn-sm text-xs text-[var(--danger)] inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden />
+                          Remove Line
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            editLineAbortRef.current?.abort();
+                            setEditingLineKey(null);
+                            setEditingLineLoading(false);
+                          }}
+                          className="btn btn-sm text-xs"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="py-14 flex flex-col items-center gap-2 text-[var(--text-secondary)]">
@@ -314,6 +942,201 @@ export function HygieneClient() {
           </div>
         )}
       </main>
+
+      <Dialog
+        open={compareModal !== null}
+        onClose={closeCompareModal}
+        title={
+          compareModal
+            ? `Compare & Merge (${Math.round(compareModal.similarity * 100)}% match)`
+            : "Compare & Merge"
+        }
+        description={
+          compareModal?.kind === "overlap"
+            ? "Synthesize note details into the authoritative dictionary or delete the redundant note. A revision snapshot is saved automatically."
+            : "Compare both files side-by-side, merge or keep the survivor (copying unique tags), and delete the duplicate."
+        }
+        widthClass="max-w-4xl"
+      >
+        {compareLoading ? (
+          <div className="py-10 text-center text-sm text-[var(--text-secondary)]">
+            Loading files…
+          </div>
+        ) : compareModal && fileDetailA && fileDetailB ? (
+          <div className="space-y-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMergeMode("compare")}
+                  className={`btn btn-sm ${mergeMode === "compare" ? "border-[var(--accent)] text-[var(--accent)]" : ""}`}
+                >
+                  Side-by-Side
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMergeMode("merge")}
+                  className={`btn btn-sm ${mergeMode === "merge" ? "border-[var(--accent)] text-[var(--accent)]" : ""}`}
+                >
+                  Merge Preview
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={copyTags}
+                    onChange={(e) => setCopyTags(e.target.checked)}
+                  />
+                  Copy unique tags to survivor
+                </label>
+                <button
+                  type="button"
+                  onClick={() => handleSwapSurvivor(keepSide === "a" ? "b" : "a")}
+                  className="btn btn-sm text-xs inline-flex items-center gap-1"
+                >
+                  <ArrowLeftRight className="w-3 h-3" aria-hidden />
+                  Keep #{redundantDetail?.id} instead
+                </button>
+              </div>
+            </div>
+
+            {mergeMode === "compare" ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {[
+                  { side: "a" as const, detail: fileDetailA },
+                  { side: "b" as const, detail: fileDetailB },
+                ].map(({ side, detail }) => {
+                  const isSurvivor = keepSide === side;
+                  return (
+                    <div
+                      key={detail.id}
+                      className={`rounded-lg border p-3 space-y-2 ${isSurvivor ? "border-[var(--accent)] bg-[var(--bg-secondary)]" : "border-[var(--border)] bg-[var(--bg-secondary)]/50"}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold truncate">
+                          #{detail.id} {detail.title}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${isSurvivor ? "bg-amber-accent/15 text-[var(--accent)]" : "bg-red-500/15 text-red-400"}`}
+                        >
+                          {isSurvivor ? "Survivor" : "Will Delete"}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[var(--text-secondary)] truncate">
+                        {detail.path}
+                        {detail.content_class ? ` · ${detail.content_class}` : ""}
+                      </div>
+                      {detail.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {detail.tags.map((t) => (
+                            <span
+                              key={t}
+                              className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--bg-tertiary)] border border-[var(--border)]"
+                            >
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <pre className="max-h-64 overflow-auto rounded border border-[var(--border)] bg-[var(--bg-primary)] p-2.5 text-xs whitespace-pre-wrap font-mono">
+                        {detail.content}
+                      </pre>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="text-xs text-[var(--text-secondary)]">
+                  Result saved into <strong>#{survivorDetail?.id} {survivorDetail?.title}</strong> (deleting{" "}
+                  <strong>#{redundantDetail?.id} {redundantDetail?.title}</strong>):
+                </div>
+                <textarea
+                  value={mergedText}
+                  onChange={(e) => setMergedText(e.target.value)}
+                  rows={14}
+                  aria-label="Merged file content"
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] p-3 font-mono text-xs text-[var(--text-primary)]"
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyPairPrompt(compareModal.kind, compareModal.fileA, compareModal.fileB)
+                  }
+                  className="btn btn-sm inline-flex items-center gap-1"
+                >
+                  <Copy className="w-3 h-3" aria-hidden />
+                  Copy Agent Prompt
+                </button>
+                <button
+                  type="button"
+                  disabled={resolving}
+                  onClick={async () => {
+                    const ok = await callResolveApi(
+                      { action: "dismiss", kind: compareModal.kind, item_key: compareModal.itemKey },
+                      "Pair dismissed"
+                    );
+                    if (ok) closeCompareModal();
+                  }}
+                  className="btn btn-sm inline-flex items-center gap-1"
+                >
+                  <EyeOff className="w-3 h-3" aria-hidden />
+                  Dismiss Pair
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={resolving}
+                  onClick={async () => {
+                    if (!survivorDetail || !redundantDetail) return;
+                    const ok = await callResolveApi(
+                      {
+                        action: "keep",
+                        keep_id: survivorDetail.id,
+                        remove_id: redundantDetail.id,
+                        copy_tags: copyTags,
+                      },
+                      `Kept #${survivorDetail.id} and removed #${redundantDetail.id}`
+                    );
+                    if (ok) closeCompareModal();
+                  }}
+                  className="btn btn-sm"
+                >
+                  Keep #{survivorDetail?.id}, Delete #{redundantDetail?.id}
+                </button>
+                <button
+                  type="button"
+                  disabled={resolving}
+                  onClick={async () => {
+                    if (!survivorDetail || !redundantDetail) return;
+                    const ok = await callResolveApi(
+                      {
+                        action: "merge",
+                        keep_id: survivorDetail.id,
+                        remove_id: redundantDetail.id,
+                        merged_content: mergedText,
+                        copy_tags: copyTags,
+                      },
+                      `Merged #${redundantDetail.id} into #${survivorDetail.id}`
+                    );
+                    if (ok) closeCompareModal();
+                  }}
+                  className="btn btn-sm btn-primary"
+                >
+                  Save Merged & Delete #{redundantDetail?.id}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </Dialog>
     </div>
   );
 }
