@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BookOpen, FileText, Folder } from "lucide-react";
 import { toast } from "sonner";
@@ -9,30 +10,68 @@ import { ThreePane } from "@/components/layout/three-pane";
 import { FolderTree } from "@/components/folder-tree/folder-tree";
 import { FileList } from "@/components/file-list/file-list";
 import { ContentPane } from "@/components/content/content-pane";
-import { SearchDialog, type PaletteCommand, type SearchResult } from "@/components/search/search-dialog";
-import { AboutDialog } from "@/components/about/about-dialog";
-import { NewFileDialog } from "@/components/content/new-file-dialog";
-import { NewFolderDialog } from "@/components/folder-tree/new-folder-dialog";
-import { DeleteFolderDialog } from "@/components/folder-tree/delete-folder-dialog";
-import { UnregisterModal } from "@/components/file-list/unregister-modal";
-import { DocsModal, type Tab as DocsTab } from "@/components/docs/docs-modal";
+import type { PaletteCommand, SearchResult } from "@/components/search/search-dialog";
+import type { Tab as DocsTab } from "@/components/docs/docs-modal";
 import { HooksBanner } from "@/components/agents/hooks-banner";
-import { FirstRunWizard } from "@/components/file-list/first-run-wizard";
-import { PublishDialog } from "@/components/publish/publish-dialog";
 import { useDiscardGuard } from "@/hooks/use-discard-guard";
 import { useProjects } from "@/hooks/use-projects";
 import { useFiles } from "@/hooks/use-files";
 import { useFolders } from "@/hooks/use-folders";
 import { useWebSocket } from "@/hooks/use-websocket";
+import { useUnresolvedConflicts } from "@/hooks/use-unresolved-conflicts";
 import { isRootKnowledgeFolder, isJournalFile, isJournalFolder } from "@/lib/kb-layout";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { Breadcrumb, type BreadcrumbSegment } from "@/components/layout/breadcrumb";
 import { IconRail } from "@/components/layout/icon-rail";
 
+const SearchDialog = dynamic(
+  () => import("@/components/search/search-dialog").then((m) => m.SearchDialog),
+  { ssr: false }
+);
+const AboutDialog = dynamic(
+  () => import("@/components/about/about-dialog").then((m) => m.AboutDialog),
+  { ssr: false }
+);
+const DocsModal = dynamic(
+  () => import("@/components/docs/docs-modal").then((m) => m.DocsModal),
+  { ssr: false }
+);
+const FirstRunWizard = dynamic(
+  () => import("@/components/file-list/first-run-wizard").then((m) => m.FirstRunWizard),
+  { ssr: false }
+);
+const NewFileDialog = dynamic(
+  () => import("@/components/content/new-file-dialog").then((m) => m.NewFileDialog),
+  { ssr: false }
+);
+const NewFolderDialog = dynamic(
+  () => import("@/components/folder-tree/new-folder-dialog").then((m) => m.NewFolderDialog),
+  { ssr: false }
+);
+const DeleteFolderDialog = dynamic(
+  () => import("@/components/folder-tree/delete-folder-dialog").then((m) => m.DeleteFolderDialog),
+  { ssr: false }
+);
+const UnregisterModal = dynamic(
+  () => import("@/components/file-list/unregister-modal").then((m) => m.UnregisterModal),
+  { ssr: false }
+);
+const PublishDialog = dynamic(
+  () => import("@/components/publish/publish-dialog").then((m) => m.PublishDialog),
+  { ssr: false }
+);
+
 type SortBy = "name" | "updated_at" | "created_at";
 
 const SHOW_JOURNAL_STORAGE_KEY = "kontexta:show-journal:v1";
 const RECENT_FILES_STORAGE_KEY = "kontexta:recent-files:v1";
+
+/** True once `flag` has ever been true (lets lazily-loaded dialogs mount on first open and stay mounted). */
+function useEverTrue(flag: boolean): boolean {
+  const ever = useRef(false);
+  if (flag) ever.current = true;
+  return ever.current;
+}
 
 export default function HomePage() {
   const router = useRouter();
@@ -139,6 +178,7 @@ export default function HomePage() {
   }, [showJournal, selectedSection, selectedFolder]);
 
   const { projects, loading: projectsLoading, refresh: refreshProjects } = useProjects();
+  const unresolvedConflicts = useUnresolvedConflicts();
 
   const handleUnregisterProject = async () => {
     if (!selectedProjectId) return;
@@ -267,17 +307,39 @@ export default function HomePage() {
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId);
 
+  // Dialogs load lazily on first open, then stay mounted so internal state
+  // (e.g. the Docs modal's last tab, About's cached data, close handling)
+  // behaves exactly as it did when they were always mounted.
+  const searchMounted = useEverTrue(searchOpen);
+  const aboutMounted = useEverTrue(aboutOpen);
+  const docsMounted = useEverTrue(docsOpen);
+  const newFileMounted = useEverTrue(newFileOpen);
+  const newFolderMounted = useEverTrue(newFolderOpen);
+  const deleteFolderMounted = useEverTrue(deleteFolderConfirmOpen);
+  const unregisterMounted = useEverTrue(unregisterConfirmOpen);
+  const publishMounted = useEverTrue(publishOpen);
+
+  const wsRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const handleWebSocketEvent = useCallback(
     (_event: { type: string; path: string }) => {
-      // Refresh the file lists so the sidebar reflects external changes,
-      // but DO NOT toggle selectedFileId. The previous "null then restore"
-      // dance reset ContentPane's editing state on every watcher event,
-      // silently dropping unsaved edits whenever any .md under data/
-      // changed (including unrelated files in other projects).
-      refreshAllFiles();
+      // Coalesce bursty watcher events into one refresh (throttle, not debounce:
+      // a continuous stream must still refresh within ~350ms) and DO NOT toggle
+      // selectedFileId so active editor drafts aren't interrupted.
+      if (wsRefreshTimerRef.current) return;
+      wsRefreshTimerRef.current = setTimeout(() => {
+        wsRefreshTimerRef.current = null;
+        refreshAllFiles();
+      }, 350);
     },
     [refreshAllFiles]
   );
+
+  useEffect(() => {
+    return () => {
+      if (wsRefreshTimerRef.current) clearTimeout(wsRefreshTimerRef.current);
+    };
+  }, []);
 
   useWebSocket(handleWebSocketEvent);
 
@@ -696,6 +758,7 @@ export default function HomePage() {
         onConfigure={() => setDocsOpen(true)}
         onPublish={() => { setPublishMode("publish"); setPublishOpen(true); }}
         onViewPublished={() => window.open('/api/publish/html', '_blank')}
+        unresolvedConflicts={unresolvedConflicts}
       />
       <Breadcrumb segments={breadcrumbSegments} />
       {discardDialog}
@@ -704,7 +767,7 @@ export default function HomePage() {
       <ThreePane
         isPhone={isPhone}
         mobileTab={mobileTab}
-        leftRail={<IconRail items={railItems} footer={railFooter} />}
+        leftRail={<IconRail items={railItems} footer={railFooter} unresolvedConflicts={unresolvedConflicts} />}
         left={folderTreeEl}
         middle={fileListEl}
         right={contentPaneEl}
@@ -750,25 +813,31 @@ export default function HomePage() {
           </button>
         </nav>
       )}
-      <SearchDialog
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        onSelectFile={handleSearchSelect}
-        includeJournal={showJournal}
-        commands={paletteCommands}
-        recentFiles={recentFiles}
-      />
+      {searchMounted && (
+        <SearchDialog
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          onSelectFile={handleSearchSelect}
+          includeJournal={showJournal}
+          commands={paletteCommands}
+          recentFiles={recentFiles}
+        />
+      )}
 
-      <AboutDialog
-        open={aboutOpen}
-        onClose={() => setAboutOpen(false)}
-      />
+      {aboutMounted && (
+        <AboutDialog
+          open={aboutOpen}
+          onClose={() => setAboutOpen(false)}
+        />
+      )}
 
-      <DocsModal
-        open={docsOpen}
-        onClose={() => { setDocsOpen(false); setDocsTab(undefined); }}
-        initialTab={docsTab}
-      />
+      {docsMounted && (
+        <DocsModal
+          open={docsOpen}
+          onClose={() => { setDocsOpen(false); setDocsTab(undefined); }}
+          initialTab={docsTab}
+        />
+      )}
       {wizardOpen && (
         <FirstRunWizard
           open
@@ -778,65 +847,75 @@ export default function HomePage() {
         />
       )}
 
-      <NewFileDialog
-        open={newFileOpen}
-        onClose={() => setNewFileOpen(false)}
-        onCreate={handleCreateFile}
-        currentProjectId={selectedProjectId}
-        availableFolders={selectedSection === "knowledge" ? knowledgeFolders : projectFolders}
-        defaultFolder={selectedSection === "knowledge" ? (selectedFolder ?? undefined) : undefined}
-        showJournal={showJournal}
-      />
+      {newFileMounted && (
+        <NewFileDialog
+          open={newFileOpen}
+          onClose={() => setNewFileOpen(false)}
+          onCreate={handleCreateFile}
+          currentProjectId={selectedProjectId}
+          availableFolders={selectedSection === "knowledge" ? knowledgeFolders : projectFolders}
+          defaultFolder={selectedSection === "knowledge" ? (selectedFolder ?? undefined) : undefined}
+          showJournal={showJournal}
+        />
+      )}
 
-      <NewFolderDialog
-        open={newFolderOpen}
-        onClose={() => { setNewFolderOpen(false); setFolderBucketPrefix(null); }}
-        onCreate={handleCreateFolder}
-        bucketPrefix={folderBucketPrefix}
-      />
+      {newFolderMounted && (
+        <NewFolderDialog
+          open={newFolderOpen}
+          onClose={() => { setNewFolderOpen(false); setFolderBucketPrefix(null); }}
+          onCreate={handleCreateFolder}
+          bucketPrefix={folderBucketPrefix}
+        />
+      )}
 
-      <DeleteFolderDialog
-        open={deleteFolderConfirmOpen}
-        folderName={selectedFolder || ""}
-        onClose={() => setDeleteFolderConfirmOpen(false)}
-        onConfirm={onConfirmDeleteFolder}
-        loading={deletingFolder}
-      />
+      {deleteFolderMounted && (
+        <DeleteFolderDialog
+          open={deleteFolderConfirmOpen}
+          folderName={selectedFolder || ""}
+          onClose={() => setDeleteFolderConfirmOpen(false)}
+          onConfirm={onConfirmDeleteFolder}
+          loading={deletingFolder}
+        />
+      )}
 
-      <UnregisterModal
-        isOpen={unregisterConfirmOpen}
-        projectName={selectedProject?.name || ""}
-        onClose={() => setUnregisterConfirmOpen(false)}
-        onConfirm={() => {
-          handleUnregisterProject();
-          setUnregisterConfirmOpen(false);
-        }}
-      />
+      {unregisterMounted && (
+        <UnregisterModal
+          isOpen={unregisterConfirmOpen}
+          projectName={selectedProject?.name || ""}
+          onClose={() => setUnregisterConfirmOpen(false)}
+          onConfirm={() => {
+            handleUnregisterProject();
+            setUnregisterConfirmOpen(false);
+          }}
+        />
+      )}
 
-      <PublishDialog
-        isOpen={publishOpen}
-        onClose={() => { setPublishOpen(false); setPublishMode("publish"); }}
-        mode={publishMode}
-        onSwitchToPublish={() => { setPublishMode("publish"); }}
-        onPublishSuccess={(r) =>
-          toast.success("Publish successful", {
-            duration: Infinity,
-            closeButton: true,
-            description: [
-              `${r.docCount ?? 0} docs`,
-              r.endpointCount ? `${r.endpointCount} endpoints` : null,
-              r.termCount ? `${r.termCount} terms` : null,
-              r.output ?? null,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            action: {
-              label: "View Published",
-              onClick: () => window.open("/api/publish/html", "_blank", "noopener,noreferrer"),
-            },
-          })
-        }
-      />
+      {publishMounted && (
+        <PublishDialog
+          isOpen={publishOpen}
+          onClose={() => { setPublishOpen(false); setPublishMode("publish"); }}
+          mode={publishMode}
+          onSwitchToPublish={() => { setPublishMode("publish"); }}
+          onPublishSuccess={(r) =>
+            toast.success("Publish successful", {
+              duration: Infinity,
+              closeButton: true,
+              description: [
+                `${r.docCount ?? 0} docs`,
+                r.endpointCount ? `${r.endpointCount} endpoints` : null,
+                r.termCount ? `${r.termCount} terms` : null,
+                r.output ?? null,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+              action: {
+                label: "View Published",
+                onClick: () => window.open("/api/publish/html", "_blank", "noopener,noreferrer"),
+              },
+            })
+          }
+        />
+      )}
     </div>
   );
 }

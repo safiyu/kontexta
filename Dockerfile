@@ -98,6 +98,10 @@ COPY --from=builder /app/mcp-deploy ./apps/mcp
 COPY --from=builder /app/packages/reranker-model ./node_modules/kontexta-reranker-model
 COPY --chmod=755 docker-entrypoint.sh /app/docker-entrypoint.sh
 
+# Strip non-Linux ONNX binaries (darwin/win32) and browser-only onnxruntime-web WASM assets
+# from the Linux server image (~350MB+ savings) while keeping Linux onnxruntime-node intact.
+RUN find /app -type d \( -path '*/onnxruntime-node/bin/napi-*/darwin' -o -path '*/onnxruntime-node/bin/napi-*/win32' -o -path '*/onnxruntime-web/dist' \) -prune -exec rm -rf {} +
+
 # Web UI on 23002. The file-watcher WebSocket shares this same port
 # (upgrade path /_kontexta_ws), so no separate port is exposed.
 EXPOSE 23002

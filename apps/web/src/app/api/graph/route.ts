@@ -10,6 +10,7 @@ import {
 } from "kxta-core";
 import { ensureDbInitialized } from "@/lib/db-init";
 import { isJournalFile } from "@/lib/kb-layout";
+import { getFilesFingerprint, graphCache } from "@/lib/route-cache";
 
 const GENERIC_BACKLINK_TERMS = new Set([
   "readme",
@@ -178,8 +179,16 @@ export async function GET(req: NextRequest) {
   const includeJournal =
     searchParams.get("include_journal") === "1" || searchParams.get("include_journal") === "true";
   const projectParam = searchParams.get("project_id");
+  const forceRefresh = searchParams.get("refresh") === "1";
 
   const db = getDatabase();
+  const cacheKey = `${projectParam ?? "all"}|${includeJournal ? 1 : 0}|${getFilesFingerprint(db)}`;
+  if (!forceRefresh) {
+    const cached = graphCache.get(cacheKey);
+    if (cached !== undefined) {
+      return NextResponse.json(cached);
+    }
+  }
   let sql =
     "SELECT id, title, path, project_id, storage_type, content_class, updated_at, content FROM files WHERE 1=1";
   const params: any[] = [];
@@ -631,10 +640,12 @@ export async function GET(req: NextRequest) {
     .prepare("SELECT id, name FROM projects ORDER BY name ASC")
     .all() as Array<{ id: number; name: string }>;
 
-  return NextResponse.json({
+  const payload = {
     nodes,
     edges,
     tags: Array.from(allTags).sort(),
     projects,
-  });
+  };
+  graphCache.set(cacheKey, payload);
+  return NextResponse.json(payload);
 }

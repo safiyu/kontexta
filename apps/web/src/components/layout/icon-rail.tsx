@@ -80,7 +80,10 @@ export function IconRail({ items, footer, conflictsItem, unresolvedConflicts }: 
     };
 
     void fetchUnresolved();
-    const interval = setInterval(fetchUnresolved, 15_000);
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void fetchUnresolved();
+    }, 15_000);
     const handleChanged = () => {
       void fetchUnresolved();
     };

@@ -9,6 +9,7 @@ import {
   type HygieneIssueKind,
 } from "kxta-core";
 import { DATA_DIR, ensureDbInitialized } from "@/lib/db-init";
+import { invalidateHygieneCache } from "@/lib/route-cache";
 
 const VALID_KINDS = new Set<HygieneIssueKind>(["duplicate", "overlap", "stale"]);
 
@@ -44,9 +45,11 @@ export async function POST(req: NextRequest) {
       if (action === "dismiss") {
         const reason = typeof body?.reason === "string" ? body.reason : null;
         dismissHygieneItem(kind, itemKey, reason);
+        invalidateHygieneCache();
         return NextResponse.json({ ok: true });
       }
       const restored = undismissHygieneItem(kind, itemKey);
+      invalidateHygieneCache();
       return NextResponse.json({ ok: true, restored });
     }
 
@@ -71,6 +74,7 @@ export async function POST(req: NextRequest) {
         copyTags,
         dataDir: DATA_DIR,
       });
+      invalidateHygieneCache();
       return NextResponse.json({ ok: true, ...result });
     }
 
@@ -93,6 +97,7 @@ export async function POST(req: NextRequest) {
         includeJournal: Boolean(body?.include_journal),
         dataDir: DATA_DIR,
       });
+      invalidateHygieneCache();
       return NextResponse.json({ ok: true, ...result });
     }
 
@@ -119,6 +124,7 @@ export async function POST(req: NextRequest) {
         newLine,
         dataDir: DATA_DIR,
       });
+      invalidateHygieneCache();
       return NextResponse.json({ ok: true, file_id: fileId, line, line_action: lineAction });
     }
 

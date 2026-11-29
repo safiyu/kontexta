@@ -1,8 +1,8 @@
 import { checkAuth } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
-import { createFolder, getDatabase, listProjectFolders, listProjectFoldersWithFiles } from "kxta-core";
+import { createFolder, getDatabase, isIndexedFile, listProjectFoldersWithFiles, FOLDER_SCAN_SKIP_DIRS } from "kxta-core";
 import { DATA_DIR, ensureDbInitialized } from "@/lib/db-init";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 export async function POST(req: NextRequest) {
   if (!checkAuth(req)) return new NextResponse("Unauthorized", { status: 401 });
@@ -78,12 +78,46 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Project not found" }, { status: 404 });
     }
     projectPath = project.path;
-  } else {
-    projectPath = join(DATA_DIR, "knowledge");
+
+    // Fast path: derive non-empty folders directly from indexed SQLite paths.
+    // Mirrors the disk scan's rules exactly: a file under any dot-prefixed or
+    // skipped directory (.github, .worktrees, node_modules, dist, ...) contributes nothing.
+    const fileRows = db
+      .prepare("SELECT path FROM files WHERE project_id = ?")
+      .all(projectIdNum) as Array<{ path: string }>;
+    if (fileRows.length > 0) {
+      const folderSet = new Set<string>();
+      const rootResolved = resolve(projectPath);
+      for (const fr of fileRows) {
+        if (!isIndexedFile(fr.path)) continue;
+        const rel = relative(rootResolved, resolve(fr.path));
+        if (!rel || rel.startsWith("..") || isAbsolute(rel)) continue;
+        const parts = rel.split(/[/\\]/);
+        const dirParts = parts.slice(0, -1);
+        if (dirParts.some((seg) => seg.startsWith(".") || FOLDER_SCAN_SKIP_DIRS.has(seg))) continue;
+        for (let i = 0; i < dirParts.length; i++) {
+          folderSet.add(dirParts.slice(0, i + 1).join("/"));
+        }
+      }
+      return NextResponse.json({
+        folders: Array.from(folderSet).sort(),
+        basePath: projectPath,
+      });
+    }
+
+    const folders = listProjectFoldersWithFiles(projectPath, { dataDir: DATA_DIR }).map((f) =>
+      f.replace(/\\/g, "/")
+    );
+    return NextResponse.json({ folders, basePath: projectPath });
   }
 
+  projectPath = join(DATA_DIR, "knowledge");
+
   // Normalize to forward-slash keys: the UI treats folder keys as posix relative paths.
-  const folders = listProjectFoldersWithFiles(projectPath, { dataDir: DATA_DIR }).map((f) => f.replace(/\\/g, "/"));
+  // (Not cached: new/removed folders must show up immediately after any file write.)
+  const folders = listProjectFoldersWithFiles(projectPath, { dataDir: DATA_DIR }).map((f) =>
+    f.replace(/\\/g, "/")
+  );
   return NextResponse.json({ folders, basePath: projectPath });
 }
 

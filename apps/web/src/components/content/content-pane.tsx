@@ -3,11 +3,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { AlertTriangle, Search } from "lucide-react";
 import { toast } from "sonner";
-import { unified } from "unified";
-import remarkParse from "remark-parse";
-import remarkGfm from "remark-gfm";
-import remarkStringify from "remark-stringify";
-import stripMarkdown from "strip-markdown";
 import { MarkdownViewer } from "./markdown-viewer";
 import { MermaidViewer } from "./mermaid-viewer";
 import { HtmlViewer } from "./html-viewer";
@@ -127,6 +122,19 @@ export function ContentPane({ fileId, onDelete, onChanged, onDirtyChange, onNavi
     // `tableCell` needs its own entry since it has a separate default
     // handler independent of `table`. remark-gfm is required for both
     // parsing and re-stringifying GFM tables correctly.
+    const [
+      { unified },
+      { default: remarkParse },
+      { default: remarkGfm },
+      { default: remarkStringify },
+      { default: stripMarkdown },
+    ] = await Promise.all([
+      import("unified"),
+      import("remark-parse"),
+      import("remark-gfm"),
+      import("remark-stringify"),
+      import("strip-markdown"),
+    ]);
     const result = await unified()
       .use(remarkParse)
       .use(remarkGfm)

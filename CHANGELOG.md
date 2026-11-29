@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.4.3 (2026-11-29)
+
+### Changed
+
+- **SQLite pragmas & throttled request init.** Configured `synchronous = NORMAL`, `cache_size = -32000` (32 MB cache), and `temp_store = MEMORY`; skipped redundant steady-state data-dir re-resolution in `ensureDbInitialized()` and throttled `recordClientConnected()` heartbeats to once per minute.
+- **Metadata-only `/api/files` & fast project `/api/folders`.** Added `include_content: false` in `listFiles` returning SQLite-side `content_bytes` and `content_chars` (preserving exact ASCII/multi-byte token estimation without transferring full bodies into JS), added `FOLDER_SCAN_SKIP_DIRS`, and derived registered project folders directly from indexed SQLite paths matching the same skip rules.
+- **Two-stage hybrid vector search & route fingerprint caches.** Split `hybridSearch` vector scoring from selective chunk/file hydration, added a 64-entry LRU cache for default ONNX query embeddings, and added short-TTL fingerprint caches for `/api/graph` (20s) and `/api/hygiene` (15s) keyed on files, tags, projects, embeddings, and dismissals.
+- **Lighter frontend & Docker runner image.** Consolidated duplicate `/api/conflicts` polling with tab-visibility pausing, throttled WebSocket file-watcher refreshes (`350ms`), lazy-loaded home dialogs (`next/dynamic`, kept mounted after first open) and plain-text export (`unified`/`remark-*`), added 150-row incremental windowing to `FileList`, removed 8 unused `@tiptap/*` packages from `apps/web` and `packages/cli`, and stripped non-Linux `onnxruntime-node` binaries (`darwin`/`win32`) plus browser-only `onnxruntime-web/dist` assets from the Docker runner image.
+
 ## 7.4.2 (2026-11-29)
 
 ### Added

@@ -1,11 +1,12 @@
 import { checkAuth } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { statSync, openSync, readSync, closeSync } from "node:fs";
-import { listFiles, createFile, getTagsForFiles, getDatabase, estimateTokensFromString } from "kxta-core";
+import { listFiles, createFile, getTagsForFiles, getDatabase } from "kxta-core";
 import type { FileFilters } from "kxta-core";
 import { DATA_DIR, ensureDbInitialized } from "@/lib/db-init";
 
 // Sample the head to detect ASCII-vs-multi-byte; pick bytes/4 or bytes/3.
+// Only used for rows with no inline content (disk-only files).
 function estimateTokens(filePath: string, sizeBytes: number): number {
   if (sizeBytes <= 0) return 1;
   const sampleSize = Math.min(4096, sizeBytes);
@@ -22,6 +23,14 @@ function estimateTokens(filePath: string, sizeBytes: number): number {
     }
   }
   return Math.max(1, Math.ceil(sizeBytes / (mostlyAscii ? 4 : 3)));
+}
+
+// Same heuristic as estimateTokensFromString, computed from SQLite-side byte/char
+// lengths so the (potentially large) inline bodies never cross into JS.
+function estimateTokensFromLengths(bytes: number, chars: number): number {
+  if (bytes <= 0) return 1;
+  const mostlyAscii = chars > bytes * 0.7;
+  return Math.max(1, Math.ceil(bytes / (mostlyAscii ? 4 : 3)));
 }
 
 const DEFAULT_FILE_LIST_LIMIT = 5000;
@@ -70,6 +79,7 @@ export async function GET(req: NextRequest) {
   if (tag) filters.tag = tag;
   if (favorite) filters.favorite = favorite === "true";
   if (folder) filters.folder = folder;
+  filters.include_content = false;
 
   const files = listFiles({ dataDir: DATA_DIR, filters });
 
@@ -89,16 +99,21 @@ export async function GET(req: NextRequest) {
   const annotated = files.map((f) => {
     let size_bytes: number | null = null;
     let est_tokens: number | null = null;
-    if (f.content !== undefined && f.content !== null) {
-      size_bytes = Buffer.byteLength(f.content, "utf-8");
-      est_tokens = estimateTokensFromString(f.content);
+    if (typeof f.content_bytes === "number") {
+      size_bytes = f.content_bytes;
+      est_tokens = estimateTokensFromLengths(f.content_bytes, f.content_chars ?? f.content_bytes);
     } else {
       try {
         size_bytes = statSync(f.path).size;
         est_tokens = estimateTokens(f.path, size_bytes);
       } catch {}
     }
-    const { content: _omittedContent, ...rest } = f;
+    const {
+      content: _omittedContent,
+      content_bytes: _omittedBytes,
+      content_chars: _omittedChars,
+      ...rest
+    } = f;
     return {
       ...rest,
       size_bytes,
