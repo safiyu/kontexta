@@ -28,7 +28,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import type Database from "better-sqlite3";
+import type Database from "../db/sqlite.js";
 import { getDatabase } from "../db/index.js";
 
 /** Default lease: long enough for the largest realistic apply (a full-content

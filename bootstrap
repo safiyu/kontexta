@@ -6,12 +6,13 @@ fail() { printf "\033[31m✗ %s\033[0m\n" "$1" >&2; exit 1; }
 
 step "Checking Node version"
 if ! command -v node >/dev/null; then
-  fail "Node is not installed. Install Node 22.x LTS (see .nvmrc) via nvm/fnm/volta."
+  fail "Node is not installed. Install Node >= 22.5 (22 LTS or 24 LTS) via nvm/fnm/volta."
 fi
 required_major=$(tr -d 'v' < .nvmrc | cut -d. -f1)
 current_major=$(node -p 'process.versions.node.split(".")[0]')
-if [ "$current_major" != "$required_major" ]; then
-  fail "Node v${current_major} detected; kontexta requires v${required_major}.x. Run 'nvm use' / 'fnm use' / 'volta pin node@${required_major}'."
+current_minor=$(node -p 'process.versions.node.split(".")[1]')
+if [ "$current_major" -lt "$required_major" ] || { [ "$current_major" -eq 22 ] && [ "$current_minor" -lt 5 ]; }; then
+  fail "Node v${current_major}.${current_minor} detected; kontexta requires >= 22.5 (22 LTS or 24 LTS)."
 fi
 
 step "Enabling corepack + pinned pnpm"
@@ -22,13 +23,9 @@ fi
 corepack enable >/dev/null
 corepack prepare "pnpm@${pnpm_version}" --activate >/dev/null
 
-step "Probing C/C++ toolchain (needed for better-sqlite3 fallback build)"
+step "Checking optional C/C++ toolchain"
 if ! command -v cc >/dev/null && ! command -v gcc >/dev/null && ! command -v clang >/dev/null; then
-  case "$(uname -s)" in
-    Darwin) fail "No C compiler found. Run: xcode-select --install" ;;
-    Linux)  fail "No C compiler found. Install: 'sudo apt install build-essential python3' (Debian) or 'sudo dnf install gcc-c++ make python3' (Fedora)" ;;
-    *)      fail "No C compiler found. Install one for your platform." ;;
-  esac
+  printf "  Note: no C compiler found (SQLite & regex are built-in, only optional native fallbacks need one).\n"
 fi
 
 step "Installing workspace dependencies (pnpm install --frozen-lockfile)"

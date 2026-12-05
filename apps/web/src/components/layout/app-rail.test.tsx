@@ -32,14 +32,16 @@ afterEach(() => {
 });
 
 describe("AppRail", () => {
-  it("renders all 6 primary destinations and highlights active route without fetching", () => {
+  it("renders all 7 primary destinations and highlights active route without fetching", () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     mockPathname = "/graph";
 
-    render(<AppRail unresolvedConflicts={2} />);
+    render(<AppRail unresolvedConflicts={2} openActionsCount={5} />);
 
     expect(screen.getByTestId("app-rail-vault")).toBeTruthy();
+    expect(screen.getByTestId("app-rail-actions")).toBeTruthy();
+    expect(screen.getByTestId("app-rail-badge-actions").textContent).toBe("5");
     expect(screen.getByTestId("app-rail-graph").getAttribute("aria-current")).toBe("page");
     expect(screen.getByTestId("app-rail-calendar")).toBeTruthy();
     expect(screen.getByTestId("app-rail-hygiene")).toBeTruthy();

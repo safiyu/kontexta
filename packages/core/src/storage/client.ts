@@ -53,7 +53,7 @@
  * network.
  */
 
-import type { Database } from "better-sqlite3";
+import type { Database } from "../db/sqlite.js";
 import { kindFamily, parseOp, type Op } from "./op.js";
 import { markAcked, markFailed, markSent, pendingCount } from "./outbox.js";
 import { applyRemoteOp } from "./apply.js";

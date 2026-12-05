@@ -22,9 +22,9 @@ type CheckResult = { name: string; ok: boolean; detail: string; informational?: 
 
 function checkNode(): CheckResult {
   const v = process.versions.node;
-  const major = Number(v.split('.')[0]);
-  const ok = major >= 22;
-  return { name: 'Node', ok, detail: `v${v}${ok ? '' : ' (required: >= 22)'}` };
+  const [major, minor] = v.split('.').map(Number);
+  const ok = major > 22 || (major === 22 && minor >= 5);
+  return { name: 'Node', ok, detail: `v${v}${ok ? '' : ' (required: >= 22.5)'}` };
 }
 
 function checkDataDir(): CheckResult {
@@ -41,15 +41,18 @@ function checkHooks(): CheckResult {
   return { name: 'hooks', ok: !!m, informational: true, detail: m ? `emitter v${m[1]} staged at ${emitter}` : `unrecognised emitter header at ${emitter}` };
 }
 
-function checkNative(mod: string): CheckResult {
+function checkSqlite(): CheckResult {
   try {
-    require(mod);
-    return { name: mod, ok: true, detail: 'OK' };
+    const { DatabaseSync } = require('node:sqlite');
+    if (typeof DatabaseSync !== 'function') {
+      return { name: 'node:sqlite', ok: false, detail: 'FAIL — DatabaseSync export unavailable' };
+    }
+    return { name: 'node:sqlite', ok: true, detail: 'OK (built-in)' };
   } catch (e: any) {
     return {
-      name: mod,
+      name: 'node:sqlite',
       ok: false,
-      detail: `FAIL — ${e.message}. Try: npm rebuild ${mod}`,
+      detail: `FAIL — ${e.message}. Requires Node >= 22.5 (Node 22 LTS or Node 24 LTS).`,
     };
   }
 }
@@ -123,8 +126,7 @@ export async function runDoctor(): Promise<number> {
     checkNode(),
     checkDataDir(),
     checkHooks(),
-    checkNative('better-sqlite3'),
-    checkNative('re2'),
+    checkSqlite(),
     await checkPuppeteerChromium(),
   ];
   for (const r of results) {

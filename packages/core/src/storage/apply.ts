@@ -28,7 +28,7 @@ import { writeFileSync, mkdirSync, rmSync, existsSync, renameSync } from "node:f
 import { getDataDir } from "../util/paths.js";
 import { dirname, basename, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import type { Database } from "better-sqlite3";
+import type { Database } from "../db/sqlite.js";
 import { parseOp, type Op } from "./op.js";
 import { getDatabase } from "../db/index.js";
 import { withLock, fileLockKey } from "../util/safety.js";

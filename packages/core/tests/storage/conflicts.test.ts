@@ -8,7 +8,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import Database from "better-sqlite3";
+import Database from "../../src/db/sqlite.js";
 import {
   ensureConflictsTable,
   buildConflictPath,

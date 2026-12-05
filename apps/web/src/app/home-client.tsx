@@ -19,6 +19,7 @@ import { useFiles } from "@/hooks/use-files";
 import { useFolders } from "@/hooks/use-folders";
 import { useWebSocket } from "@/hooks/use-websocket";
 import { useUnresolvedConflicts } from "@/hooks/use-unresolved-conflicts";
+import { useOpenActionsCount } from "@/hooks/use-open-actions";
 import { isRootKnowledgeFolder, isJournalFile, isJournalFolder } from "@/lib/kb-layout";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { Breadcrumb, type BreadcrumbSegment } from "@/components/layout/breadcrumb";
@@ -199,6 +200,7 @@ export default function HomePage() {
 
   const { projects, loading: projectsLoading, refresh: refreshProjects } = useProjects();
   const unresolvedConflicts = useUnresolvedConflicts();
+  const openActionsCount = useOpenActionsCount();
 
   const handleUnregisterProject = async () => {
     if (!selectedProjectId) return;
@@ -861,6 +863,7 @@ export default function HomePage() {
       <div className="flex flex-1 min-h-0">
         <AppRail
           unresolvedConflicts={unresolvedConflicts}
+          openActionsCount={openActionsCount}
           onConfigure={() => setDocsOpen(true)}
           onLock={async () => {
             await fetch("/api/auth/logout", { method: "POST" });

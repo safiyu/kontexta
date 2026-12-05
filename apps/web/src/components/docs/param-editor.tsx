@@ -43,7 +43,7 @@ export function ParamEditor({ name, def, onChange, onRename, onDelete }: Props) 
             className="w-full px-2 py-0.5 bg-[var(--bg-primary)] border border-[var(--border)] rounded font-mono"
           />
           <span className="block text-[10px] text-[var(--text-secondary)] mt-0.5">
-            re2 regex (linear-time, ReDoS-proof). Empty values always pass. Without an explicit pattern, strings get the default <code>^[^-].*</code> which blocks values starting with a dash (argv-injection guard).
+            JavaScript regex (with safety checks). Empty values always pass. Without an explicit pattern, strings get the default <code>^[^-].*</code> which blocks values starting with a dash (argv-injection guard).
           </span>
           {def.pattern && <PatternTester pattern={def.pattern} />}
         </div>

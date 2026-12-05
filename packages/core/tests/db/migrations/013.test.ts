@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import Database from "better-sqlite3";
+import Database from "../../../src/db/sqlite.js";
 import { readFileSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";

@@ -21,6 +21,7 @@ import {
   Plus,
   PanelLeftClose,
   PanelLeftOpen,
+  ListChecks,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -290,6 +291,7 @@ export function TopBar({
             }
             items={[
               ...(onNewFile ? [{ label: "New File", onSelect: onNewFile, icon: <Plus className="w-4 h-4 text-[var(--accent)]" aria-hidden /> }] : []),
+              { label: "Actions", onSelect: () => router.push("/actions"), icon: <ListChecks className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
               { label: "Graph", onSelect: () => router.push("/graph"), icon: <Network className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
               { label: "Hygiene", onSelect: () => router.push("/hygiene"), icon: <Sparkles className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },
               { label: "Calendar", onSelect: () => router.push("/calendar"), icon: <Calendar className="w-4 h-4 text-[var(--accent)]" aria-hidden /> },

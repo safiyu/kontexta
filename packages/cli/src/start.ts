@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { spawn, ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -31,9 +32,24 @@ async function waitHealth(port: number, timeoutMs = 30_000): Promise<void> {
 }
 
 export async function runStart(): Promise<never> {
-  const nodeMajor = Number(process.versions.node.split('.')[0]);
-  if (nodeMajor < 22) {
-    process.stderr.write(`kontexta requires Node >= 22 (found v${process.versions.node}). See .nvmrc.\n`);
+  const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+  if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 5)) {
+    process.stderr.write(
+      `kontexta requires Node >= 22.5 (Node 22 LTS or Node 24 LTS; found v${process.versions.node}).\n`,
+    );
+    process.exit(1);
+  }
+
+  try {
+    const req = createRequire(import.meta.url);
+    const { DatabaseSync } = req('node:sqlite');
+    if (typeof DatabaseSync !== 'function') {
+      throw new Error('DatabaseSync missing from node:sqlite');
+    }
+  } catch (e: any) {
+    process.stderr.write(
+      `kontexta requires Node >= 22.5 with built-in node:sqlite (found v${process.versions.node}): ${e?.message ?? e}\n`,
+    );
     process.exit(1);
   }
 

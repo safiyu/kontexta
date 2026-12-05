@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { createHash } from "node:crypto";
-import type { Database } from "better-sqlite3";
+import type { Database } from "../db/sqlite.js";
 import { enqueueOp } from "./outbox.js";
 import { toRelPath, resolveSyncPath } from "./paths.js";
 import { forkConflictFromOp } from "./conflicts.js";

@@ -10,7 +10,7 @@
  */
 
 import { Hono } from "hono";
-import type Database from "better-sqlite3";
+import type Database from "../db/sqlite.js";
 import { validateClientToken, DEFAULT_PEPPER } from "../auth.js";
 import { BrainStore, type NewOp } from "../store.js";
 import { VERSION } from "../index.js";

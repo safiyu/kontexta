@@ -217,8 +217,7 @@ The MCP server drains in-flight work on `SIGINT`/`SIGTERM`:
 
 ## Requirements
 
-- Node ≥ 20 (the package is published as ESM, target node20).
-- `better-sqlite3` ships prebuilt binaries for linux/macos/windows on x64 and arm64. If your platform isn't covered (Alpine/musl, RISC-V, older Node), `npm install` falls back to a from-source build that needs `python3` and a C++ toolchain.
+- Node >= 22.5 (Node 22 LTS or Node 24 LTS) — uses built-in `node:sqlite` and built-in `RegExp` with zero native C++ build steps.
 
 ## Documentation
 

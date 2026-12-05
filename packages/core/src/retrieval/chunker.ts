@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type Database from "better-sqlite3";
+import type Database from "../db/sqlite.js";
 import { getDatabase } from "../db/index.js";
 import { parseOutline } from "../files/sections.js";
 import { estimateTokensFromString } from "../util/tokens.js";

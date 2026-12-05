@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
-import type Database from "better-sqlite3";
+import type Database from "../db/sqlite.js";
 
 export interface FileRevision {
   id: number;

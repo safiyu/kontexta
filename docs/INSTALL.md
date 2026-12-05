@@ -12,10 +12,10 @@ Kontexta ships four install paths:
 
 ## npx (Recommended)
 
-Requires Node 22.x LTS. No Docker, no pnpm, no build.
+Requires Node 22.5+ (Node 22 LTS or Node 24 LTS). No Docker, no pnpm, no native compilation, no build.
 
 ```bash
-npx kontexta start
+npx -y kontexta@latest start
 ```
 
 Boots the dashboard on `http://localhost:23002` (opens in your browser) and starts the MCP server. First run walks you through master password, data location, and project registration.
@@ -29,7 +29,7 @@ If you only want the MCP server (no dashboard), point your AI client at:
   "mcpServers": {
     "kxta": {
       "command": "npx",
-      "args": ["-y", "kontexta", "mcp"]
+      "args": ["-y", "kontexta@latest", "mcp"]
     }
   }
 }
@@ -37,8 +37,8 @@ If you only want the MCP server (no dashboard), point your AI client at:
 
 ### Requirements
 
-- **Node.js 22.x LTS** — the CLI detects your Node version and warns if it's incompatible
-- Nothing else — the CLI bundles all dependencies and prebuilt native modules
+- **Node.js 22.5+** (Node 22 LTS or Node 24 LTS) — uses built-in `node:sqlite`
+- Nothing else — zero native C++ addons to compile for SQLite or regex
 
 ---
 
@@ -241,13 +241,13 @@ Returns `{ written: [{ path, action, version }], skipped: [{ path, reason }] }`.
 > [!IMPORTANT]
 > **Kontexta is a pnpm monorepo.** Do **not** use `npm install` at the workspace root — it will ignore `pnpm-workspace.yaml` and produce a broken `node_modules` layout. You must use **pnpm** (or **corepack**). If you install the MCP server globally via npm (`npm install -g kontexta-mcp`), that is a separate, self-contained package and does not use the monorepo.
 
-Requires Node 22.x LTS (see `.nvmrc`).
+Requires Node 22.5+ (Node 22 LTS or Node 24 LTS; `.nvmrc` defaults to 22).
 
 ```bash
 ./bootstrap && pnpm dev
 ```
 
-The bootstrap script activates corepack + pnpm from `package.json`, probes for a C/C++ toolchain, installs dependencies, and builds `packages/core`. Re-running is idempotent. On Windows, use `.\bootstrap.ps1`.
+The bootstrap script activates corepack + pnpm from `package.json`, installs dependencies, and builds `packages/core`. Re-running is idempotent. On Windows, use `.\bootstrap.ps1`.
 
 ### Prerequisites
 
@@ -255,9 +255,8 @@ The `./bootstrap` script handles the following automatically:
 
 | What | Version | Why |
 | :--- | :--- | :--- |
-| Node version check | **22.x LTS** (pinned via `.nvmrc`) | Required by Next 15 + React 19. Pinned to 22 to avoid native-module ABI mismatches. |
+| Node version check | **>= 22.5** (22 LTS & 24 LTS) | Required by built-in `node:sqlite`, Next 15, and React 19. |
 | pnpm activation | pinned via root `package.json` `packageManager` (currently 10.34.3) | Activated via corepack from `package.json` |
-| C/C++ toolchain probe | platform-specific | `better-sqlite3` builds a native module; bootstrap warns if toolchain is missing |
 | Install workspace deps | — | Runs `pnpm install` |
 | Build core package | — | Runs `pnpm -C packages/core build` |
 
@@ -397,8 +396,7 @@ If `packages/core/src/db/migrations/` gained new `.sql` files, they run automati
 
 ### Troubleshooting
 
-- **`better-sqlite3` fails to build during `pnpm install`** — install the C/C++ toolchain (see Prerequisites), then `rm -rf node_modules && pnpm install`.
-- **`ERR_DLOPEN_FAILED` / "Module did not self-register"** — native module (`better-sqlite3` or `re2`) was compiled for a different Node version. Run `pnpm rebuild re2 better-sqlite3` under the correct Node version. Use `nvm use` to activate the version pinned in `.nvmrc` before rebuilding.
+- **Stale `npx` cache says only Node 22 is supported** — run `npx -y kontexta@latest start` (or clear `~/.npm/_npx`) to ensure you aren't executing an older cached release.
 - **`Cannot find module 'kxta-core'`** when starting the web app — you skipped the build step. Run `pnpm -C packages/core build` (or `pnpm build` from the root) once.
 - **`database is locked`** in dev — usually a leftover dev process holding the WAL handle. Stop all `pnpm dev` processes; if it persists, remove `kontexta.db-shm` and `kontexta.db-wal` from the data directory and restart.
 - **WebSocket not connecting** — the WS shares the web app's HTTP server at path `/_kontexta_ws`, so if the page loads then port reachability is already fine. Check that you're logged in (the WS uses the same `kontexta_session` cookie for auth, browser-side). If you're behind a reverse proxy, confirm it forwards the HTTP `Upgrade` header (nginx: `proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`).

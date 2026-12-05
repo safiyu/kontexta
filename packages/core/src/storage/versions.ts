@@ -1,4 +1,4 @@
-import type { Database } from "better-sqlite3";
+import type { Database } from "../db/sqlite.js";
 import { OP_KINDS, kindFamily, type KindFamily, type OpKind } from "./op.js";
 
 const CHUNK = 500;

@@ -1,5 +1,4 @@
-import RE2Class from "../re2-compat.js";
-import type RE2 from "re2";
+import { compileSafeRegExp } from "../re2-compat.js";
 import type { ParamDef } from "./types.js";
 
 const SAFE_INT_MIN = Number.MIN_SAFE_INTEGER;
@@ -62,9 +61,9 @@ export interface PatternMatcher {
 }
 
 export function compilePattern(src: string): PatternMatcher {
-  let r: RE2;
+  let r: RegExp;
   try {
-    r = new RE2Class(src);
+    r = compileSafeRegExp(src);
   } catch (e: any) {
     throw new Error(`invalid pattern: ${e?.message ?? e}`);
   }

@@ -6,12 +6,14 @@ function Fail($msg) { Write-Host "✗ $msg" -ForegroundColor Red; exit 1 }
 
 Step 'Checking Node version'
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  Fail 'Node is not installed. Install Node 22.x LTS (see .nvmrc) via nvm-windows/fnm/volta.'
+  Fail 'Node is not installed. Install Node >= 22.5 (22 LTS or 24 LTS) via nvm-windows/fnm/volta.'
 }
-$requiredMajor = (Get-Content .nvmrc).Trim().TrimStart('v').Split('.')[0]
-$currentMajor  = (node -v).Trim().TrimStart('v').Split('.')[0]
-if ($currentMajor -ne $requiredMajor) {
-  Fail "Node v$currentMajor detected; kontexta requires v$requiredMajor.x. Run 'nvm use' / 'fnm use' / 'volta pin node@$requiredMajor'."
+$requiredMajor = [int]((Get-Content .nvmrc).Trim().TrimStart('v').Split('.')[0])
+$versionParts  = (node -v).Trim().TrimStart('v').Split('.')
+$currentMajor  = [int]$versionParts[0]
+$currentMinor  = [int]$versionParts[1]
+if ($currentMajor -lt $requiredMajor -or ($currentMajor -eq 22 -and $currentMinor -lt 5)) {
+  Fail "Node v$currentMajor.$currentMinor detected; kontexta requires >= 22.5 (22 LTS or 24 LTS)."
 }
 
 Step 'Enabling corepack + pinned pnpm'
@@ -22,9 +24,7 @@ if (-not (Get-Command corepack -ErrorAction SilentlyContinue)) {
 corepack enable | Out-Null
 corepack prepare "pnpm@$pnpmVersion" --activate | Out-Null
 
-Step 'Probing C/C++ toolchain (needed for native-module fallback builds)'
-# vswhere ships with every VS 2017+ install (any edition: BuildTools,
-# Community, Professional, Enterprise) and lives at a fixed path.
+Step 'Checking optional C/C++ toolchain'
 $hasVc = $false
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (Test-Path $vswhere) {
@@ -33,7 +33,7 @@ if (Test-Path $vswhere) {
 }
 if (-not $hasVc -and (Get-Command cl -ErrorAction SilentlyContinue)) { $hasVc = $true }
 if (-not $hasVc) {
-  Fail 'No Visual Studio C++ toolchain found. Install "Build Tools for Visual Studio" with the "Desktop development with C++" workload: https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022'
+  Write-Host '  Note: no Visual Studio C++ toolchain found (SQLite & regex are built-in, so workspace setup continues without it).' -ForegroundColor Yellow
 }
 
 Step 'Installing workspace dependencies (pnpm install --frozen-lockfile)'

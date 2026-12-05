@@ -1,5 +1,5 @@
 export { getDataDir, getDbPath, ensureDataDir, resetDataDirCache, defaultDataDir, defaultDataDirDisplay, homeSensitivePrefixes } from "./util/paths.js";
-export { createDatabase, getDatabase, isDatabaseOpen, closeDatabase, gracefulShutdown } from "./db/index.js";
+export { createDatabase, getDatabase, isDatabaseOpen, closeDatabase, gracefulShutdown, SqliteDatabase, type Database, type SqliteRunResult, type SqliteOpenOptions, type SqliteStatement, type SqliteTransaction } from "./db/index.js";
 import { createFile, readFile, updateFile, deleteFile, listFiles, moveFile, createFolder, deleteFolder, listProjectFolders, listProjectFoldersWithFiles, slugify, FOLDER_SCAN_SKIP_DIRS } from "./files/index.js";
 export { createFile, readFile, updateFile, deleteFile, listFiles, moveFile, createFolder, deleteFolder, listProjectFolders, listProjectFoldersWithFiles, slugify, FOLDER_SCAN_SKIP_DIRS };
 export { parseOutline, findSection, replaceSection, type OutlineNode } from "./files/sections.js";
@@ -66,3 +66,4 @@ export { sanitizeHtml } from "./reports/sanitize.js";
 export * from "./storage/index.js";
 export * from "./transfer/index.js";
 export * from "./retrieval/index.js";
+export * from "./actions/index.js";

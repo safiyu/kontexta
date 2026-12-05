@@ -3,7 +3,9 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
   AlertTriangle,
+  Check,
   Columns2,
+  Copy,
   Eye,
   History as HistoryIcon,
   ListTree,
@@ -13,6 +15,7 @@ import {
   Search,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useTheme } from "next-themes";
 import { MarkdownViewer, createHeadingSlugger } from "./markdown-viewer";
 import { MermaidViewer } from "./mermaid-viewer";
 import { HtmlViewer } from "./html-viewer";
@@ -57,6 +60,7 @@ function downloadBlob(content: string, filename: string, mimeType: string) {
 
 interface File {
   id: number;
+  gid?: string | null;
   project_id: number | null;
   title: string;
   content: string;
@@ -121,6 +125,7 @@ export function ContentPane({
   externalFavorite,
   welcomeRefreshKey = 0,
 }: ContentPaneProps) {
+  const { resolvedTheme } = useTheme();
   const [file, setFile] = useState<File | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [editing, setEditing] = useState(false);
@@ -148,8 +153,31 @@ export function ContentPane({
   const [tagDraft, setTagDraft] = useState("");
   const [tagFocused, setTagFocused] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
   const tocRef = useRef<HTMLDivElement>(null);
+  const copiedIdTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savingRef = useRef(false);
+
+  useEffect(() => {
+    setCopiedId(false);
+    return () => {
+      if (copiedIdTimeoutRef.current) clearTimeout(copiedIdTimeoutRef.current);
+    };
+  }, [fileId]);
+
+  const handleCopyFileId = async () => {
+    if (!file) return;
+    const label = `#${file.id}`;
+    try {
+      await navigator.clipboard?.writeText(label);
+      setCopiedId(true);
+      toast.success(`Copied ${label}`);
+      if (copiedIdTimeoutRef.current) clearTimeout(copiedIdTimeoutRef.current);
+      copiedIdTimeoutRef.current = setTimeout(() => setCopiedId(false), 1500);
+    } catch {
+      toast.error("Clipboard unavailable");
+    }
+  };
 
   useEffect(() => {
     if (externalFavorite === undefined) return;
@@ -195,11 +223,17 @@ export function ContentPane({
   const isMermaidFile = !!file?.path.endsWith(".mmd");
   const isMarkdownFile = !!file && !isHtmlFile && !isMermaidFile;
 
-  const downloadFromEndpoint = async (endpoint: string, fallbackName: string, kindLabel: string, setBusy: (b: boolean) => void) => {
+  const downloadFromEndpoint = async (
+    endpoint: string,
+    fallbackName: string,
+    kindLabel: string,
+    setBusy: (b: boolean) => void,
+    fetchInit?: RequestInit,
+  ) => {
     setBusy(true);
     const toastId = toast.loading(`Generating ${kindLabel}…`);
     try {
-      const res = await fetch(endpoint);
+      const res = await fetch(endpoint, fetchInit);
       if (!res.ok) {
         const text = await res.text();
         let message = `Failed to export ${kindLabel} (HTTP ${res.status})`;
@@ -233,10 +267,34 @@ export function ContentPane({
     }
   };
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
     if (!file) return;
-    const endpoint = isHtmlFile ? `/api/files/${file.id}/export-html?format=pdf` : `/api/files/${file.id}/export-pdf`;
-    downloadFromEndpoint(endpoint, `${baseFilename()}.pdf`, "PDF", setExportingPdf);
+    if (isHtmlFile) {
+      await downloadFromEndpoint(`/api/files/${file.id}/export-html?format=pdf`, `${baseFilename()}.pdf`, "PDF", setExportingPdf);
+      return;
+    }
+
+    const activeTheme = resolvedTheme === "dark" ? "dark" : "light";
+    setExportingPdf(true);
+    let mermaidImages: Record<string, string> = {};
+    try {
+      const { renderMermaidBlocksForPdf } = await import("@/lib/mermaid-export");
+      mermaidImages = await renderMermaidBlocksForPdf(file.content ?? "", isMermaidFile, activeTheme);
+    } catch {
+      // Fallback to text/diagram card if client capture fails
+    }
+
+    await downloadFromEndpoint(
+      `/api/files/${file.id}/export-pdf`,
+      `${baseFilename()}.pdf`,
+      "PDF",
+      setExportingPdf,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ theme: activeTheme, mermaidImages }),
+      },
+    );
   };
 
   const handleExportPng = () => {
@@ -851,6 +909,26 @@ export function ContentPane({
             </button>
           </div>
         )}
+
+        <button
+          type="button"
+          onClick={handleCopyFileId}
+          data-testid="viewer-file-id"
+          aria-label={`Copy file ID #${file.id}`}
+          title={
+            file.gid
+              ? `File ID #${file.id} (GID: ${file.gid}) - click to copy #${file.id}`
+              : `File ID #${file.id} - click to copy`
+          }
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)]/70 font-mono text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--accent)] hover:border-[var(--border-strong)] transition-colors"
+        >
+          <span>#{file.id}</span>
+          {copiedId ? (
+            <Check className="w-3 h-3 text-emerald-500" aria-hidden />
+          ) : (
+            <Copy className="w-3 h-3 opacity-60" aria-hidden />
+          )}
+        </button>
 
         <div className="ml-auto flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
           {editing ? (

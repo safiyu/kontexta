@@ -24,7 +24,7 @@
  */
 
 import { createHmac, randomBytes } from "node:crypto";
-import type Database from "better-sqlite3";
+import type Database from "./db/sqlite.js";
 
 /**
  * Token length in bytes (256 bits). As hex this is 64 chars — comfortably

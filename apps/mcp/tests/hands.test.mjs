@@ -39,11 +39,20 @@ test("isLiteralArgv0 rejects substitution", () => {
   assert.equal(isLiteralArgv0("ab{{cmd}}"), false);
 });
 
-test("compilePattern returns re2-backed matcher", () => {
+test("compilePattern returns safe RegExp matcher", () => {
   const m = compilePattern("^[a-z]+$");
   assert.equal(m.test("abc"), true);
   assert.equal(m.test("ABC"), false);
+  // Safe separated groups, escaped parens, and character classes must NOT false-positive
+  assert.doesNotThrow(() => compilePattern("^(\\d+\\.)+\\d+$"));
+  assert.doesNotThrow(() => compilePattern("^([a-z0-9]+-)+[a-z0-9]+$"));
+  assert.doesNotThrow(() => compilePattern("^\\(foo+\\)+$"));
+  assert.doesNotThrow(() => compilePattern("^[(+)+]$"));
+  // Invalid syntax and nested quantifiers must throw
   assert.throws(() => compilePattern("("), /pattern/i);
+  assert.throws(() => compilePattern("(a+)+$"), /nested quantifiers|pattern/i);
+  assert.throws(() => compilePattern("((a+))+$"), /nested quantifiers|pattern/i);
+  assert.throws(() => compilePattern("(a|b+)+$"), /nested quantifiers|pattern/i);
 });
 
 test("validateParamValue: empty string always passes pattern", () => {

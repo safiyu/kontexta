@@ -6,13 +6,11 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const configDir = dirname(fileURLToPath(import.meta.url));
 
-// Native / server-only packages. `serverExternalPackages` covers turbopack
-// and most webpack production paths, but webpack dev (HMR) still
-// re-evaluates these and trips "Module did not self-register" on
-// better-sqlite3. The webpack callback below adds them to externals so
-// they're require()'d at runtime instead of bundled.
+// Server-only / externalized packages. `serverExternalPackages` covers
+// turbopack and most webpack production paths; the webpack callback below
+// adds them to externals so they're loaded at runtime instead of bundled.
 const NATIVE_SERVER_ONLY = [
-  "better-sqlite3", "archiver", "jsdom", "oniguruma", "re2", "kontexta-mcp",
+  "node:sqlite", "archiver", "jsdom", "oniguruma", "kontexta-mcp",
   // Not native either, but MUST stay unbundled: kxta-core locates co-located
   // assets (db/migrations/*.sql, agent-rules/rules-block.md, rules-reference.md) via
   // fileURLToPath(import.meta.url). When webpack bundles it, import.meta.url

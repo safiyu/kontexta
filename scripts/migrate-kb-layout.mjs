@@ -24,19 +24,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createRequire } from "node:module";
 
 const APPLY = process.argv.includes("--apply");
 
 const REPO = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const CORE = path.join(REPO, "packages/core");
 
-const require = createRequire(path.join(CORE, "package.json"));
-const Database = require("better-sqlite3");
-
 const { getDataDir, getDbPath } = await import(pathToFileURL(path.join(CORE, "dist/util/paths.js")).href);
 const { moveFile } = await import(pathToFileURL(path.join(CORE, "dist/files/index.js")).href);
-const { createDatabase, closeDatabase } = await import(pathToFileURL(path.join(CORE, "dist/db/index.js")).href);
+const { createDatabase, closeDatabase, SqliteDatabase: Database } = await import(
+  pathToFileURL(path.join(CORE, "dist/db/index.js")).href
+);
 
 const DATA_DIR = getDataDir();
 const KB_ROOT = path.join(DATA_DIR, "knowledge");

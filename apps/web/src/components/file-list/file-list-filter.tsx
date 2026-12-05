@@ -18,7 +18,7 @@ export function FileListFilter({ value, onChange }: FileListFilterProps) {
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Filter files..."
+        placeholder="Filter files or #id..."
         aria-label="Filter files"
         className="w-full pl-7 pr-6 py-1 text-xs bg-[var(--bg-secondary)]/60 border border-[var(--border)] rounded-md text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-[var(--accent)] transition-colors"
       />

@@ -19,7 +19,7 @@
 import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import Database from "better-sqlite3";
+import Database from "./sqlite.js";
 
 /**
  * Locate db/schema.sql across the deployment shapes:

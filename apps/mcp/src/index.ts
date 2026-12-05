@@ -73,8 +73,7 @@ import {
   hybridSearch,
   analyzeKnowledgeHygiene,
 } from "kxta-core";
-import RE2Class from "./re2-compat.js";
-import type RE2 from "re2";
+import { compileSafeRegExp } from "./re2-compat.js";
 import { isAbsolute, join, relative, resolve, sep, dirname } from "node:path";
 import os from "node:os";
 import { statSync, lstatSync, openSync, readSync, closeSync, readFileSync, readdirSync, existsSync, realpathSync } from "node:fs";
@@ -91,6 +90,7 @@ import { currentHooksBlock, enableAndInstallHooks, type HooksInstallResult } fro
 import { registerCommitUpgradesTool } from "./journal-commit-upgrades-tool.js";
 import { registerHousekeepTool } from "./journal-housekeep-tool.js";
 import { registerCalendarTools } from "./calendar-tools.js";
+import { registerActionsTools } from "./actions-tools.js";
 import { handleGetProfile } from "./profile-tool.js";
 import { getDataDir, profileRelPath, getEmptySections, listEvents, findConflicts, getEntity, readBrainConfig, pendingCount, startSyncLoop, stopSyncLoop } from "kxta-core";
 
@@ -1063,9 +1063,9 @@ server.tool(
   },
   async ({ pattern, file_id, project_id, case_insensitive, max_files, max_matches_per_file, max_matches, kind }) => {
     try {
-      let re: RE2;
+      let re: RegExp;
       try {
-        re = new RE2Class(pattern, case_insensitive ? "i" : "");
+        re = compileSafeRegExp(pattern, case_insensitive ? "i" : "");
       } catch (e: any) {
         throw new Error(`invalid regex: ${e?.message ?? e}`);
       }
@@ -3207,6 +3207,7 @@ async function main() {
   registerCommitUpgradesTool(server);
   registerHousekeepTool(server);
   registerCalendarTools(server);
+  registerActionsTools(server);
   await server.connect(transport);
   console.error("Kontexta MCP server running on stdio");
 }
