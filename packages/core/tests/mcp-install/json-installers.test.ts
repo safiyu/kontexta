@@ -158,9 +158,9 @@ describe("claude-desktop paths by platform & isolation", () => {
   const base = { entry: ENTRY, approval: "prompt" as const, previousApproval: "prompt" as const, tools: TOOLS, version: "1" };
 
   it("resolves macOS, Windows (APPDATA + MS Store), and Linux paths", () => {
-    expect(i.configPath({ ...base, home: "/u", platform: "darwin" })).toBe("/u/Library/Application Support/Claude/claude_desktop_config.json");
+    expect(i.configPath({ ...base, home: "/u", platform: "darwin" })).toBe(join("/u", "Library", "Application Support", "Claude", "claude_desktop_config.json"));
     expect(i.configPath({ ...base, home: "C:/u", platform: "win32", env: { APPDATA: "C:/u/AppData/Roaming" } })).toMatch(/AppData[\\/]Roaming[\\/]Claude[\\/]claude_desktop_config\.json$/);
-    expect(i.configPath({ ...base, home: "/h", platform: "linux", env: {} })).toBe("/h/.config/Claude/claude_desktop_config.json");
+    expect(i.configPath({ ...base, home: "/h", platform: "linux", env: {} })).toBe(join("/h", ".config", "Claude", "claude_desktop_config.json"));
 
     const winHome = mkdtempSync(join(tmpdir(), "kontexta-win-cd-"));
     try {
