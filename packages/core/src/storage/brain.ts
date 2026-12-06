@@ -6,7 +6,7 @@
  */
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import type { Database } from "better-sqlite3";
+import type { Database } from "../db/sqlite.js";
 import { fetchJson, DEFAULT_REQUEST_TIMEOUT_MS } from "./http.js";
 import { formatShareId, generateShareId, parseShareId } from "./shareid.js";
 import { deriveBrainKeys } from "./crypto.js";

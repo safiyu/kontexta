@@ -8,6 +8,7 @@ import {
   Brain,
   CalendarDays,
   GitMerge,
+  ListChecks,
   Lock,
   Moon,
   Network,
@@ -18,6 +19,7 @@ import {
 
 export interface AppRailProps {
   unresolvedConflicts?: number;
+  openActionsCount?: number;
   onConfigure?: () => void;
   onLock?: () => void;
 }
@@ -28,9 +30,15 @@ interface RailEntry {
   href: string;
   icon: ReactNode;
   badge?: number;
+  badgeTone?: "danger" | "accent";
 }
 
-export function AppRail({ unresolvedConflicts = 0, onConfigure, onLock }: AppRailProps) {
+export function AppRail({
+  unresolvedConflicts = 0,
+  openActionsCount = 0,
+  onConfigure,
+  onLock,
+}: AppRailProps) {
   const [mounted, setMounted] = useState(false);
 
   let router: ReturnType<typeof useRouter> | null = null;
@@ -92,6 +100,14 @@ export function AppRail({ unresolvedConflicts = 0, onConfigure, onLock }: AppRai
 
   const workspaceItems: RailEntry[] = [
     { id: "vault", label: "Vault", href: "/", icon: <BookOpen className="w-[18px] h-[18px]" aria-hidden /> },
+    {
+      id: "actions",
+      label: "Actions & Questions",
+      href: "/actions",
+      icon: <ListChecks className="w-[18px] h-[18px]" aria-hidden />,
+      badge: openActionsCount > 0 ? openActionsCount : undefined,
+      badgeTone: "accent",
+    },
     { id: "graph", label: "Knowledge Graph", href: "/graph", icon: <Network className="w-[18px] h-[18px]" aria-hidden /> },
     { id: "calendar", label: "Calendar", href: "/calendar", icon: <CalendarDays className="w-[18px] h-[18px]" aria-hidden /> },
   ];
@@ -110,7 +126,14 @@ export function AppRail({ unresolvedConflicts = 0, onConfigure, onLock }: AppRai
 
   const renderNavBtn = (item: RailEntry) => {
     const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-    const titleText = item.badge ? `${item.label} (${item.badge} unresolved)` : item.label;
+    const titleText = item.badge
+      ? `${item.label} (${item.badge} ${item.badgeTone === "accent" ? "open" : "unresolved"})`
+      : item.label;
+    const badgeClass =
+      item.badgeTone === "accent"
+        ? "bg-[var(--accent)] text-white dark:text-[#090D16]"
+        : "bg-[var(--danger)] text-white";
+    const badgeLabel = item.badge && item.badge > 99 ? "99+" : item.badge;
     return (
       <button
         key={item.id}
@@ -135,9 +158,9 @@ export function AppRail({ unresolvedConflicts = 0, onConfigure, onLock }: AppRai
         {Boolean(item.badge) && (
           <span
             data-testid={`app-rail-badge-${item.id}`}
-            className="absolute -top-1 -right-1 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-[var(--danger)] text-[10px] font-bold text-white leading-none shadow-sm bp-keep-round"
+            className={`absolute -top-1 -right-1 flex h-4 min-w-4 px-1 items-center justify-center rounded-full ${badgeClass} text-[10px] font-bold leading-none shadow-sm bp-keep-round`}
           >
-            {item.badge}
+            {badgeLabel}
           </span>
         )}
       </button>

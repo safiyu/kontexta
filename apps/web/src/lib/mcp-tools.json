@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T14:59:58.405Z",
+  "generatedAt": "2026-12-05T13:58:01.117Z",
   "tools": [
     {
       "name": "admin_refresh_session_context",
@@ -1971,6 +1971,146 @@
         "required": [
           "from",
           "to"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "actions_list",
+      "description": "Read-only; no side effects, auth, or rate limits. Harvest open or resolved action items (`- [ ]`, `TODO:`, `ACTION:`, `NEXT:`, `FIXME:`) and open questions (`OPEN QUESTION:`, `QUESTION:`, `TBD:`, `DECISION NEEDED:`, and bullets under Open Questions headings) across indexed Markdown files. Returns `{items, summary, facets}` with file provenance (`file_id`, `line`, `line_hash`, `owners`, `due_date`, `is_overdue`, `is_stale`).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Optional project name, slug, numeric id, or 'kb' for Knowledge Base only."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Optional tag filter."
+          },
+          "owner": {
+            "type": "string",
+            "description": "Optional @owner handle filter (with or without @)."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "action",
+              "question"
+            ],
+            "description": "Filter to action items or open questions."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done",
+              "dismissed",
+              "all"
+            ],
+            "description": "Status filter (defaults to 'open')."
+          },
+          "include_journal": {
+            "type": "boolean",
+            "description": "Include journal/* entries (excluded by default)."
+          },
+          "stale_days": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "Threshold in days before an open item is flagged stale (default 14)."
+          },
+          "query": {
+            "type": "string",
+            "description": "Case-insensitive text filter across item text, file path, section, and tags."
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 2000,
+            "description": "Maximum items to return (default 500)."
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "actions_resolve",
+      "description": "SIDE-EFFECTFUL. Complete, reopen, or answer a harvested action item or open question directly in its source Markdown file via `updateFile` (checked by `line_hash` so concurrent edits cannot modify the wrong line). Returns `{updated, file_id, line, previous_line, new_line, new_line_hash}`.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "Source file id from `actions_list`."
+          },
+          "line": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "1-based line number from `actions_list`."
+          },
+          "line_hash": {
+            "type": "string",
+            "description": "Optional 12-char `line_hash` guard from `actions_list` to verify or relocate shifted lines."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "reopen",
+              "answer"
+            ],
+            "description": "Transition to apply: mark done, reopen, or record an answer."
+          },
+          "answer": {
+            "type": "string",
+            "description": "Resolution or answer text (required for action='answer'; optional note for 'complete')."
+          }
+        },
+        "required": [
+          "file_id",
+          "line",
+          "action"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "actions_dismiss",
+      "description": "SIDE-EFFECTFUL. Dismiss a harvested action/question `item_key` so it stays hidden from the default open queue without modifying the source note, or restore it with `dismiss: false`.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "item_key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Stable `item_key` from `actions_list`."
+          },
+          "dismiss": {
+            "type": "boolean",
+            "default": true,
+            "description": "True to dismiss; false to restore."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Optional dismissal note."
+          }
+        },
+        "required": [
+          "item_key"
         ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"

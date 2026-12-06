@@ -1,4 +1,4 @@
-import type Database from "better-sqlite3";
+import type Database from "./db/sqlite.js";
 
 /** Ops whose acceptance deletes a record: the gid's other kept ops go and a tombstone stays. */
 const TOMBSTONE_KINDS = new Set(["file.delete", "project.unregister"]);

@@ -70,6 +70,9 @@ export const TOOL_CATEGORIES: Record<string, ToolCategory> = {
   "files_restore": "Versioning",
   // Discovery
   "admin_overview": "Discovery",
+  "actions_list": "Discovery",
+  "actions_resolve": "Write",
+  "actions_dismiss": "Write",
   "projects_map": "Discovery",
   "files_diff_against_disk": "Discovery",
   "projects_refresh_index": "Discovery",

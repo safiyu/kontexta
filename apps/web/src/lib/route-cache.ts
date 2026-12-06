@@ -84,9 +84,23 @@ export function getHygieneFingerprint(db: Db): string {
   return `${getFilesFingerprint(db)}|${dismissals}`;
 }
 
+export function getActionsFingerprint(db: Db): string {
+  const dismissals = safeScalar(
+    db,
+    "SELECT COUNT(*) AS n, COALESCE(MAX(created_at), '') AS c FROM action_dismissals",
+    "0,",
+  );
+  return `${getFilesFingerprint(db)}|${dismissals}`;
+}
+
 export const graphCache = new TtlCache<unknown>(20_000, 32);
 export const hygieneCache = new TtlCache<unknown>(15_000, 24);
+export const actionsCache = new TtlCache<unknown>(15_000, 32);
 
 export function invalidateHygieneCache(): void {
   hygieneCache.clear();
+}
+
+export function invalidateActionsCache(): void {
+  actionsCache.clear();
 }

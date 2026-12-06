@@ -8,7 +8,7 @@
 
 import { Hono } from "hono";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import type Database from "better-sqlite3";
+import type Database from "../db/sqlite.js";
 import { DEFAULT_PEPPER, generateClientToken, hashToken } from "../auth.js";
 import { BrainStore } from "../store.js";
 import { authenticate } from "./ops.js";

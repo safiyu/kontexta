@@ -33,7 +33,7 @@
  * caller's transactions rather than reaching for the shared singleton.
  */
 
-import Database from "better-sqlite3";
+import Database from "../db/sqlite.js";
 import { kindFamily, parseOp, type Op } from "./op.js";
 import { knownGidVersion } from "./versions.js";
 

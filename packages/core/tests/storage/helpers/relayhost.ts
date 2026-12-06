@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import Database from "better-sqlite3";
+import Database from "../../../src/db/sqlite.js";
 import type { Hono } from "hono";
 import { createApp } from "../../../../relay/src/server.js";
 import { resetDataDirCache } from "../../../src/util/paths.js";

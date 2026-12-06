@@ -119,10 +119,10 @@ Kontexta doesn't try to replace your favorite agent or memory library — it sit
 
 ## Quick Start (One Command)
 
-Requires Node 22.x LTS. That's it — no Docker, no pnpm, no build.
+Requires Node 22.5+ (Node 22 LTS or Node 24 LTS). That's it — no Docker, no pnpm, no native SQLite/regex compilation.
 
 ```bash
-npx kontexta start
+npx -y kontexta@latest start
 ```
 
 Boots the dashboard on `http://localhost:23002` (opens in your browser) and starts the MCP server. First run walks you through master password, data location, and project registration in the browser.

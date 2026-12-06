@@ -4,7 +4,7 @@
  */
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
-import type Database from "better-sqlite3";
+import type Database from "./sqlite.js";
 import { createRevision } from "../revisions/index.js";
 
 /**

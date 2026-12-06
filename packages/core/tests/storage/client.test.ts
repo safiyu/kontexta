@@ -51,7 +51,7 @@ import {
   syncLoop,
 } from "../../src/storage/client.js";
 import type { Op } from "../../src/storage/op.js";
-import type { Database } from "better-sqlite3";
+import type { Database } from "../../src/db/sqlite.js";
 
 import { createHash } from "node:crypto";
 const sha = (c: string): string => createHash("sha256").update(c, "utf8").digest("hex");

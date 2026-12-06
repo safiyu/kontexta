@@ -7,7 +7,7 @@ The Kontexta CLI brings the full dashboard and MCP server to your machine with a
 ## Quick Start
 
 ```bash
-npx kontexta start
+npx -y kontexta@latest start
 ```
 
 Boots the dashboard on `http://localhost:23002` (opens in your browser) and starts the MCP server. First run walks you through master password, data location, and project registration.
@@ -27,7 +27,7 @@ If you only want the MCP server (no dashboard), point your AI client at:
   "mcpServers": {
     "kxta": {
       "command": "npx",
-      "args": ["-y", "kontexta", "mcp"]
+      "args": ["-y", "kontexta@latest", "mcp"]
     }
   }
 }
@@ -35,8 +35,8 @@ If you only want the MCP server (no dashboard), point your AI client at:
 
 ## Requirements
 
-- **Node.js 22.x LTS** — the CLI detects your Node version and warns if it's incompatible
-- Nothing else — the CLI bundles all dependencies and prebuilt native modules
+- **Node.js 22.5+** (Node 22 LTS or Node 24 LTS) — uses built-in `node:sqlite` and built-in `RegExp` with zero native C++ build steps
+- Nothing else — no Docker, no pnpm, no compiler toolchain
 
 ## What it bundles
 
@@ -44,8 +44,8 @@ The `kontexta` package includes:
 
 - The full Next.js dashboard (standalone server)
 - The MCP server (stdio, for use with AI agents)
-- Prebuilt native modules (`better-sqlite3`, `re2`) for Linux, macOS, and Windows
-- All runtime dependencies, bundled into a single ~28 MB tarball
+- Built-in `node:sqlite` + FTS5 full-text search (no native `better-sqlite3` or `re2` addons)
+- All runtime dependencies, bundled into one package
 
 No Docker, no pnpm, no build step.
 

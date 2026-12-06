@@ -20,7 +20,7 @@ export default defineConfig({
   // of Node built-ins (e.g. "assert"), which esbuild cannot bundle into ESM.
   // It's available at runtime on Node 18+ as the fetch implementation.
   external: [
-    "better-sqlite3",
+    "node:sqlite",
     "chokidar",
     "fsevents",
     "@modelcontextprotocol/sdk",

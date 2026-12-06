@@ -2,11 +2,7 @@
 FROM node:24-slim AS builder
 WORKDIR /app
 
-# Install pnpm and native build tools (required for oniguruma, better-sqlite3, etc.)
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 make g++ gcc \
-    && rm -rf /var/lib/apt/lists/*
-
+# Install pnpm
 RUN npm install -g pnpm
 
 # Copy workspace configuration and lockfile
@@ -20,20 +16,8 @@ COPY packages/cli/package.json ./packages/cli/
 COPY packages/reranker-model/package.json ./packages/reranker-model/
 COPY packages/relay/package.json ./packages/relay/
 
-# Install dependencies
+# Install dependencies (uses built-in node:sqlite and built-in RegExp — no C++ addon rebuilds needed)
 RUN pnpm install --frozen-lockfile
-
-# Rebuild native bindings (better-sqlite3, re2) for this exact Node version.
-# pnpm's content-addressable store may contain a binary built for a different
-# Node ABI; running node-gyp directly in the package dir forces a full
-# recompile from source. `pnpm rebuild` is avoided here because it can pick
-# up a cached prebuilt and skip compilation, leaving the wrong ABI binary.
-RUN cd node_modules/.pnpm/better-sqlite3@12.10.0/node_modules/better-sqlite3 \
-    && npx node-gyp rebuild -j max
-
-# Rebuild re2 native binding for this exact Node version.
-RUN cd node_modules/.pnpm/re2@1.24.1/node_modules/re2 \
-    && npx node-gyp rebuild -j max
 
 # Copy the rest of the source code
 COPY . .

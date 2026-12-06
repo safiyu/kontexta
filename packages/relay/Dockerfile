@@ -4,19 +4,9 @@
 # serverless hosting (Cloud Run et al.). No persistent connections, one SQLite
 # file under /data, a single published port (23010).
 #
-# Isolated build: this package has ZERO workspace dependencies (hono,
-# @hono/node-server, better-sqlite3 — all from the npm registry), so it is
-# built standalone instead of via the workspace (which would drag the whole
-# graph — re2, onnxruntime, @huggingface — into this image).
-#
-# Why npm, not pnpm: pnpm 10 gates dependency build scripts behind an
-# approval list (onlyBuiltDependencies) read from the WORKSPACE root's
-# pnpm-workspace.yaml. This build is isolated — there is no workspace root —
-# so better-sqlite3's native-binary build script is silently skipped and the
-# install fails with ERR_PNPM_IGNORED_BUILDS. npm runs postinstall scripts by
-# default, so `npm install` here builds (or prebuild-fetches) better-sqlite3
-# without any approval dance. The package has no workspace deps, so npm's
-# flat node_modules is exactly what we want.
+# Isolated build: this package has ZERO workspace dependencies and ZERO native
+# addons (hono + @hono/node-server + Node's built-in node:sqlite), so it is
+# built standalone instead of via the workspace.
 #
 # Nested layout: the package tsconfig.json extends `../../tsconfig.json`
 # (the repo root). We preserve that two-level layout in the builder —

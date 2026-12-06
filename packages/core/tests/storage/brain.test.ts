@@ -19,7 +19,7 @@ import { generateShareId, formatShareId, parseShareId } from "../../src/storage/
 import { deriveBrainKeys } from "../../src/storage/crypto.js";
 import { recordGidVersion } from "../../src/storage/versions.js";
 import { enqueueOp, markAcked } from "../../src/storage/outbox.js";
-import type { Database } from "better-sqlite3";
+import type { Database } from "../../src/db/sqlite.js";
 
 let dir: string;
 let db: Database;

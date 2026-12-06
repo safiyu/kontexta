@@ -3,7 +3,9 @@
  * Manages SQLite database connection, migrations, and singleton pattern
  */
 
-import Database from "better-sqlite3";
+import Database from "./sqlite.js";
+export { SqliteDatabase, type SqliteRunResult, type SqliteOpenOptions, type SqliteStatement, type SqliteTransaction } from "./sqlite.js";
+export type { Database };
 import { readFileSync, readdirSync, mkdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";

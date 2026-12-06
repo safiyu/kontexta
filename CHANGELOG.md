@@ -1,5 +1,17 @@
 # Changelog
 
+## 8.1.0 (2026-12-05)
+
+### Added
+
+- **Action Item & Open Question Harvester (`/actions`, API & MCP tools).** Added a cross-vault harvester scanning Markdown/text files (while skipping YAML frontmatter and fenced code blocks) for GFM checkboxes (`- [ ]` / `- [x]`), explicit markers (`TODO:`, `ACTION:`, `NEXT:`, `FIXME:`, `OPEN QUESTION:`, `QUESTION:`, `Q:`, `TBD:`, `DECISION NEEDED:`), and bullets under Open Questions headings, extracting `@owner` mentions, `due:YYYY-MM-DD` dates, priority tags, and section provenance. Added a dedicated `/actions` workspace view with KPI filters, `AppRail` open-count badge, two-way Markdown completion/reopening/answering (`line_hash`-guarded via `updateFile`), Calendar event promotion, dismissals (`023-action-dismissals.sql`), one-click Markdown **Copy Digest**, and three MCP tools (`actions_list`, `actions_resolve`, `actions_dismiss`).
+- **Copyable File `#id` badge in `ContentPane`.** Added a clickable `#id` pill in the file viewer header (displaying `gid` in tooltip when present) alongside `#id` filter hints.
+
+### Changed
+
+- **Native-free setup with built-in `node:sqlite`, native `RegExp`, and Node 24 LTS support.** Replaced `better-sqlite3` across `kxta-core` and `kontexta-relay` with Node's built-in `node:sqlite` (`DatabaseSync` adapter with savepoint transactions, row/BLOB normalization, and SQLite error mapping) and replaced native `re2` with JavaScript `RegExp` plus an escape- and character-class-aware ReDoS guard. Updated CLI preflight/doctor diagnostics, `bootstrap` / `bootstrap.ps1`, Dockerfiles, CI workflows (adding Node 22 + Node 24 smoke matrix), and install docs (`npx -y kontexta@latest start`).
+- **Viewer-matched PDF export renderer (`kxta-publish` + `apps/web`).** Overhauled `renderMarkdownToPdf` with full Light and Dark (`Blueprint × Ember`) palettes, H1–H6 typography with `H1`/`H2` rules and `pageBreakBefore` orphan protection, GitHub callout cards (`[!NOTE]`–`[!CAUTION]`), bordered language-labeled code cards preserving indentation, clean GFM task-list checkboxes, proportional striped tables, strict URL/local access policies, and client-captured high-DPI Mermaid PNG embedding (`POST /api/files/[id]/export-pdf`).
+
 ## 8.0.1 (2026-11-29)
 
 ### Fixed
