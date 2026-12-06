@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { AGENTS } from '../../core/src/hooks/agents.js';
 
 const cwd = __dirname + '/..';
 
@@ -19,7 +20,7 @@ describe('kontexta hooks', () => {
     try {
       let r = cli(['hooks', 'status', '--json'], env);
       expect(r.code, r.err).toBe(0);
-      expect(JSON.parse(r.out)).toHaveLength(15);
+      expect(JSON.parse(r.out)).toHaveLength(AGENTS.length);
       r = cli(['hooks', 'enable', 'cursor', '--home', home], env);
       expect(r.code, r.err).toBe(0);
       expect(existsSync(join(home, '.cursor', 'hooks.json'))).toBe(true);

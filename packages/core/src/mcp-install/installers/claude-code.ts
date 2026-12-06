@@ -13,7 +13,7 @@ const defaultRun: Runner = (cmd, args) => {
 };
 
 // Claude Code names tools mcp__<server>__<tool> with punctuation turned into underscores.
-const APPROVAL: ConfigApprovalSpec = {
+export const CLAUDE_CODE_APPROVAL: ConfigApprovalSpec = {
   isOurs: (r) => /^mcp__kxta(__|$)/.test(r),
   rule: (tool) => `mcp__${SERVER_KEY}__${tool.replace(/[^A-Za-z0-9_]/g, "_")}`,
   wildcard: `mcp__${SERVER_KEY}`,
@@ -46,12 +46,12 @@ function projectScopes(ctx: McpCtx): string[] {
   } catch { return []; }
 }
 
-function applyRules(ctx: McpCtx, approval: McpCtx["approval"], previous: McpCtx["approval"]): boolean {
+export function applyClaudeSettingsApproval(ctx: McpCtx, approval: McpCtx["approval"], previous: McpCtx["approval"]): boolean {
   const path = settingsPath(ctx);
   if (approval === "prompt" && previous === "prompt") return false;
   if (!existsSync(path) && approval === "prompt") return false;
   const cfg = readJsonConfig(path);
-  const next = applyConfigApproval(cfg, APPROVAL, { ...ctx, approval, previousApproval: previous }, path);
+  const next = applyConfigApproval(cfg, CLAUDE_CODE_APPROVAL, { ...ctx, approval, previousApproval: previous }, path);
   return next === cfg ? false : writeJsonWithBackup(path, next, ctx.dryRun);
 }
 
@@ -76,7 +76,7 @@ export const claudeCodeMcpInstaller: McpInstaller = {
         if (!sameEntry(currentEntry(ctx), ctx.entry)) throw new Error("claude mcp add ran but ~/.claude.json does not show the kxta server; check `claude mcp list`");
       }
     }
-    if (applyRules(ctx, ctx.approval, ctx.previousApproval)) changed = true;
+    if (applyClaudeSettingsApproval(ctx, ctx.approval, ctx.previousApproval)) changed = true;
     return { agent: "claude-code", path, changed, notes: ["Restart Claude Code sessions to pick up the kxta server."] };
   },
   uninstall(ctx): McpResult {
@@ -91,7 +91,7 @@ export const claudeCodeMcpInstaller: McpInstaller = {
         if (r.error || r.status !== 0) throw new Error(`claude mcp remove failed: ${(r.stderr || r.error?.message || "unknown error").trim()}`);
       }
     }
-    if (applyRules(ctx, "prompt", ctx.previousApproval)) changed = true;
+    if (applyClaudeSettingsApproval(ctx, "prompt", ctx.previousApproval)) changed = true;
     return { agent: "claude-code", path: dotClaude(ctx), changed, notes: [] };
   },
   status(ctx): McpStatus {

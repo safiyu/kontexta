@@ -8,8 +8,12 @@ import {
   Brain,
   CalendarDays,
   Clock,
+  Database,
   FilePlus2,
+  FileText,
   GitMerge,
+  HardDrive,
+  ListChecks,
   Network,
   Sparkles,
   UserCircle,
@@ -33,11 +37,26 @@ interface Conflict {
   event_b: { id: number; title: string; starts_at: string; entity_name: string };
 }
 
+interface WelcomeVaultStats {
+  total_files: number;
+  kb_files: number;
+  project_files: number;
+  project_count: number;
+  tag_count: number;
+  total_content_bytes: number;
+  est_tokens: number;
+  db_size_bytes: number;
+  open_actions: number;
+  open_questions: number;
+  open_total: number;
+}
+
 interface WelcomeResponse {
   today: string;
   profile: { exists: boolean; name: string | null; emptySections: string[]; daysSinceUpdate: number | null };
   upcoming: UpcomingEvent[];
   conflicts: Conflict[];
+  stats?: WelcomeVaultStats;
 }
 
 export interface WelcomeRecentFile {
@@ -79,6 +98,25 @@ function shortPath(p: string): string {
   const parts = p.replace(/\\/g, "/").split("/").filter(Boolean);
   if (parts.length <= 2) return parts.join("/");
   return parts.slice(-2).join("/");
+}
+
+function fmtBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  let val = bytes;
+  while (val >= 1024 && i < units.length - 1) {
+    val /= 1024;
+    i++;
+  }
+  return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+function fmtTokens(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return "0";
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
+  return String(tokens);
 }
 
 export function WelcomeBanner({
@@ -197,6 +235,14 @@ export function WelcomeBanner({
             </button>
             <button
               type="button"
+              onClick={() => navigate("/actions")}
+              className="btn btn-sm btn-outline inline-flex items-center gap-1.5"
+            >
+              <ListChecks className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden />
+              Actions &amp; Questions
+            </button>
+            <button
+              type="button"
               onClick={() => navigate("/hygiene")}
               className="btn btn-sm btn-outline inline-flex items-center gap-1.5"
             >
@@ -205,6 +251,71 @@ export function WelcomeBanner({
             </button>
           </div>
         </header>
+
+        {/* Context Statistics */}
+        {data.stats && (
+          <section aria-label="Context statistics" data-testid="welcome-context-stats" className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/50 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Context Files</span>
+                <FileText className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden />
+              </div>
+              <div className="mt-1.5 text-lg font-bold text-[var(--text-primary)]">
+                {data.stats.total_files.toLocaleString()}
+              </div>
+              <div className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
+                {data.stats.kb_files} KB · {data.stats.project_files} project · {data.stats.project_count} repo{data.stats.project_count === 1 ? "" : "s"}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/50 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Total Context</span>
+                <Database className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden />
+              </div>
+              <div className="mt-1.5 text-lg font-bold text-[var(--text-primary)]">
+                {fmtTokens(data.stats.est_tokens)} tokens
+              </div>
+              <div className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
+                {fmtBytes(data.stats.total_content_bytes)} raw text · {data.stats.tag_count} tag{data.stats.tag_count === 1 ? "" : "s"}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/50 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Size on Disk</span>
+                <HardDrive className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden />
+              </div>
+              <div className="mt-1.5 text-lg font-bold text-[var(--text-primary)]">
+                {fmtBytes(data.stats.db_size_bytes)}
+              </div>
+              <div className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
+                SQLite vault + WAL + FTS5
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => navigate("/actions")}
+              className={`text-left rounded-xl border p-3.5 transition-all hover:border-[var(--border-strong)] ${
+                data.stats.open_total > 0
+                  ? "border-[var(--border-strong)] bg-[var(--accent-soft)]"
+                  : "border-[var(--border)] bg-[var(--bg-secondary)]/50"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Open Actions</span>
+                <ListChecks className={`w-3.5 h-3.5 ${data.stats.open_total > 0 ? "text-[var(--accent)]" : "text-[var(--text-tertiary)]"}`} aria-hidden />
+              </div>
+              <div className="mt-1.5 text-lg font-bold text-[var(--text-primary)]">
+                {data.stats.open_total} open
+              </div>
+              <div className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
+                {data.stats.open_actions} task{data.stats.open_actions === 1 ? "" : "s"} · {data.stats.open_questions} question{data.stats.open_questions === 1 ? "" : "s"}
+              </div>
+            </button>
+          </section>
+        )}
 
         {/* Vault Pulse */}
         <section aria-label="Vault pulse" className="grid grid-cols-1 sm:grid-cols-3 gap-3">

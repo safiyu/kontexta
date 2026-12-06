@@ -3,6 +3,7 @@ import type Database from "../db/sqlite.js";
 import { getDatabase } from "../db/index.js";
 import { parseOutline } from "../files/sections.js";
 import { estimateTokensFromString } from "../util/tokens.js";
+import { invalidateVectorSlabCache } from "./vectors.js";
 
 export interface TextChunk {
   chunk_index: number;
@@ -311,5 +312,6 @@ export function syncFileChunks(
     }
   })();
 
+  invalidateVectorSlabCache();
   return chunks.length;
 }

@@ -2,6 +2,7 @@
 import { render, screen, waitFor, fireEvent, cleanup } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { InstallSection } from "./install-section";
+import { CLIENTS } from "@/lib/install-templates";
 
 beforeEach(() => {
   global.fetch = vi.fn(async (url: string) => {
@@ -62,10 +63,10 @@ describe("InstallSection: enabled-agent filter", () => {
   it("fails open when the agents API errors or returns an unexpected shape", async () => {
     serve({ ok: false, json: async () => ({}) });
     const first = render(<InstallSection />);
-    await waitFor(() => expect(clientLabels()).toHaveLength(12));
+    await waitFor(() => expect(clientLabels()).toHaveLength(CLIENTS.length));
     first.unmount();
     serve({ ok: true, json: async () => ({ unexpected: true }) });
     render(<InstallSection />);
-    await waitFor(() => expect(clientLabels()).toHaveLength(12));
+    await waitFor(() => expect(clientLabels()).toHaveLength(CLIENTS.length));
   });
 });

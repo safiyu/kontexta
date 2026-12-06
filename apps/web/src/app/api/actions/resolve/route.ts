@@ -1,6 +1,7 @@
 import { checkAuth } from "@/lib/auth";
 import { ensureDbInitialized } from "@/lib/db-init";
 import { graphCache, invalidateActionsCache, invalidateHygieneCache } from "@/lib/route-cache";
+import { broadcastBadges } from "@/lib/websocket";
 import {
   ActionLineConflictError,
   createEntity,
@@ -54,6 +55,7 @@ export async function POST(req: NextRequest) {
       invalidateActionsCache();
       invalidateHygieneCache();
       graphCache.clear();
+      broadcastBadges();
       return NextResponse.json(result);
     }
 
@@ -67,10 +69,12 @@ export async function POST(req: NextRequest) {
         const reason = typeof b.reason === "string" ? b.reason : undefined;
         const record = dismissHarvestedAction(item_key, reason);
         invalidateActionsCache();
+        broadcastBadges();
         return NextResponse.json({ dismissed: true, record });
       } else {
         const restored = undismissHarvestedAction(item_key);
         invalidateActionsCache();
+        broadcastBadges();
         return NextResponse.json({ dismissed: false, restored, item_key });
       }
     }

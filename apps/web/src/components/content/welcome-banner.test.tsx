@@ -29,6 +29,19 @@ describe("WelcomeBanner", () => {
           profile: { exists: true, name: "Safiyu", emptySections: ["Vision"], daysSinceUpdate: 1 },
           upcoming: [],
           conflicts: [],
+          stats: {
+            total_files: 120,
+            kb_files: 45,
+            project_files: 75,
+            project_count: 3,
+            tag_count: 14,
+            total_content_bytes: 512000,
+            est_tokens: 128000,
+            db_size_bytes: 2 * 1024 * 1024,
+            open_actions: 4,
+            open_questions: 2,
+            open_total: 6,
+          },
         }),
       })
     );
@@ -54,6 +67,11 @@ describe("WelcomeBanner", () => {
     });
 
     expect(screen.getByText("2 unresolved")).toBeTruthy();
+    expect(screen.getByTestId("welcome-context-stats")).toBeTruthy();
+    expect(screen.getByText("120")).toBeTruthy();
+    expect(screen.getByText("128.0k tokens")).toBeTruthy();
+    expect(screen.getByText("2.0 MB")).toBeTruthy();
+    expect(screen.getByText("6 open")).toBeTruthy();
 
     fireEvent.click(screen.getByText("Architecture Spec"));
     expect(onSelectFile).toHaveBeenCalledWith(42);

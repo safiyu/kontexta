@@ -181,8 +181,17 @@ function extractCandidatePaths(line: string): string[] {
 const MAX_WALK_FILES = 4000;
 const MAX_WALK_DEPTH = 8;
 
-function listProjectRelativeFiles(projectRoot: string): string[] {
-  const out: string[] = [];
+interface IndexedProjectFile {
+  rel: string;
+  base: string;
+  baseLower: string;
+  extLower: string;
+  stemLower: string;
+  tokens: string[];
+}
+
+function listProjectRelativeFiles(projectRoot: string): IndexedProjectFile[] {
+  const out: IndexedProjectFile[] = [];
   const stack: Array<{ abs: string; rel: string; depth: number }> = [
     { abs: projectRoot, rel: "", depth: 0 },
   ];
@@ -204,7 +213,18 @@ function listProjectRelativeFiles(projectRoot: string): string[] {
           stack.push({ abs: join(cur.abs, ent.name), rel: relPath, depth: cur.depth + 1 });
         }
       } else if (ent.isFile()) {
-        out.push(relPath);
+        const base = ent.name;
+        const baseLower = base.toLowerCase();
+        const extLower = extname(base).toLowerCase();
+        const stemLower = baseLower.slice(0, extLower ? -extLower.length : undefined);
+        out.push({
+          rel: relPath,
+          base,
+          baseLower,
+          extLower,
+          stemLower,
+          tokens: pathTokens(relPath),
+        });
         if (out.length >= MAX_WALK_FILES) break;
       }
     }
@@ -227,14 +247,15 @@ function pathTokens(rel: string): string[] {
 function suggestReplacementPaths(
   projectPaths: string[],
   missingRel: string,
-  cache: Map<string, string[]>
+  cache: Map<string, IndexedProjectFile[]>
 ): string[] {
   const missingBase = basename(missingRel);
   const missingBaseLower = missingBase.toLowerCase();
   const missingExtLower = extname(missingRel).toLowerCase();
-  const missingStemLower = missingBase
-    .slice(0, missingExtLower ? -missingExtLower.length : undefined)
-    .toLowerCase();
+  const missingStemLower = missingBaseLower.slice(
+    0,
+    missingExtLower ? -missingExtLower.length : undefined
+  );
   const missingTokens = pathTokens(missingRel);
   const missingTokenSet = new Set(missingTokens);
 
@@ -248,44 +269,37 @@ function suggestReplacementPaths(
     }
 
     for (const cand of filesList) {
-      if (cand === missingRel) continue;
-      const candBase = basename(cand);
-      const candBaseLower = candBase.toLowerCase();
-      const candExtLower = extname(cand).toLowerCase();
-      const candStemLower = candBase
-        .slice(0, candExtLower ? -candExtLower.length : undefined)
-        .toLowerCase();
+      if (cand.rel === missingRel) continue;
 
       let score = 0;
-      if (candBase === missingBase) {
+      if (cand.base === missingBase) {
         score += 100;
       } else if (
-        candBaseLower === missingBaseLower ||
-        (missingStemLower.length >= 2 && candStemLower === missingStemLower)
+        cand.baseLower === missingBaseLower ||
+        (missingStemLower.length >= 2 && cand.stemLower === missingStemLower)
       ) {
         score += 65;
       }
 
       if (missingTokens.length > 0) {
-        const candTokens = pathTokens(cand);
         let shared = 0;
-        for (const t of candTokens) {
+        for (const t of cand.tokens) {
           if (missingTokenSet.has(t)) shared++;
         }
         if (shared > 0) {
-          const unionSize = new Set([...missingTokens, ...candTokens]).size;
+          const unionSize = missingTokenSet.size + cand.tokens.length - shared;
           const jaccard = unionSize > 0 ? shared / unionSize : 0;
           score += jaccard * 40 + shared * 8;
         }
       }
 
-      if (candExtLower && candExtLower === missingExtLower) {
+      if (cand.extLower && cand.extLower === missingExtLower) {
         score += 10;
       }
 
       if (score >= 60) {
-        const prev = scored.get(cand) ?? 0;
-        if (score > prev) scored.set(cand, score);
+        const prev = scored.get(cand.rel) ?? 0;
+        if (score > prev) scored.set(cand.rel, score);
       }
     }
   }
@@ -324,8 +338,13 @@ export async function analyzeKnowledgeHygiene(
   let dismissedCount = 0;
 
   // 1. Load Knowledge Base files only (physical project files belong to repositories and are not hygiene targets)
-  const fileSql =
-    "SELECT id, title, path, project_id, content_class, content FROM files WHERE project_id IS NULL ORDER BY updated_at DESC, id DESC";
+  const fileSql = `
+    SELECT f.id, f.title, f.path, f.project_id, f.content_class, COALESCE(f.content, fts.content) AS content
+    FROM files f
+    LEFT JOIN fts_index fts ON fts.rowid = f.id
+    WHERE f.project_id IS NULL
+    ORDER BY f.updated_at DESC, f.id DESC
+  `;
 
   const rawFiles = db.prepare(fileSql).all() as Array<{
     id: number;
@@ -464,16 +483,10 @@ export async function analyzeKnowledgeHygiene(
   if (liveProjects.length > 0) {
     const kbFiles = files.filter((f) => f.project_id === null);
     const seenRef = new Set<string>();
-    const projectFilesCache = new Map<string, string[]>();
+    const projectFilesCache = new Map<string, IndexedProjectFile[]>();
 
     for (const kf of kbFiles) {
       let body = kf.content;
-      if (body == null) {
-        const fts = db
-          .prepare("SELECT content FROM fts_index WHERE rowid = ?")
-          .get(kf.id) as { content: string | null } | undefined;
-        body = fts?.content ?? null;
-      }
       if (body == null && existsSync(kf.path)) {
         try {
           body = readFileSync(kf.path, "utf8");

@@ -2,7 +2,13 @@ import { getDatabase } from "../db/index.js";
 import { EMBEDDING_MODEL_ID, embedTexts, type EmbedFn } from "../inference/embeddings.js";
 import { FtsQueryError, search, type FileRecordWithRank } from "../metadata/index.js";
 import type { SearchFilters } from "../types.js";
-import { decodeVector, dotProduct, ensureChunksAndEmbeddings, hasAnyEmbeddings } from "./vectors.js";
+import {
+  decodeVector,
+  dotProduct,
+  ensureChunksAndEmbeddings,
+  getCachedVectorSlab,
+  hasAnyEmbeddings,
+} from "./vectors.js";
 
 export interface BestChunkHit {
   chunk_id: number;
@@ -318,27 +324,55 @@ export async function hybridSearch(
   const minVecScore = filters.min_vector_score ?? 0.25;
 
   if (queryVec) {
-    // Stage 1: score only chunk IDs + embedding blobs without transferring chunk text/metadata
-    const scoreRows = db
-      .prepare(
-        `SELECT c.id AS chunk_id, c.file_id, c.embedding
-         FROM file_chunks c
-         JOIN files f ON f.id = c.file_id
-         WHERE c.embedding IS NOT NULL
-           AND (c.embedding_model IS NULL OR c.embedding_model = ?)
-           ${clause}`
-      )
-      .all(modelId, ...params) as Array<{ chunk_id: number; file_id: number; embedding: Buffer | null }>;
-
+    // Stage 1: score directly over the cached contiguous Float32Array slab
     const bestMetaByFile = new Map<number, { chunk_id: number; score: number }>();
-    for (const r of scoreRows) {
-      if (!r.embedding) continue;
-      const vec = decodeVector(r.embedding);
-      if (vec.length !== queryVec.length) continue;
-      const sim = dotProduct(queryVec, vec);
-      const prev = bestMetaByFile.get(r.file_id);
-      if (!prev || sim > prev.score) {
-        bestMetaByFile.set(r.file_id, { chunk_id: r.chunk_id, score: sim });
+    const slab = getCachedVectorSlab(modelId, db);
+
+    if (slab && slab.dim === queryVec.length) {
+      let allowedFileIds: Set<number> | null = null;
+      if (clause.length > 0) {
+        allowedFileIds = new Set<number>();
+        const allowedRows = db
+          .prepare(`SELECT f.id FROM files f WHERE 1=1 ${clause}`)
+          .all(...params) as Array<{ id: number }>;
+        for (let i = 0; i < allowedRows.length; i++) {
+          allowedFileIds.add(allowedRows[i].id);
+        }
+      }
+
+      const { count, dim, chunkIds, fileIds, data } = slab;
+      for (let i = 0; i < count; i++) {
+        const fid = fileIds[i];
+        if (allowedFileIds && !allowedFileIds.has(fid)) continue;
+        const base = i * dim;
+        let sim = 0;
+        for (let d = 0; d < dim; d++) {
+          sim += queryVec[d] * data[base + d];
+        }
+        const prev = bestMetaByFile.get(fid);
+        if (!prev || sim > prev.score) {
+          bestMetaByFile.set(fid, { chunk_id: chunkIds[i], score: sim });
+        }
+      }
+    } else if (slab) {
+      // Query vector dimension differs from cached model slab; score matching-dim rows directly.
+      const rows = db
+        .prepare(
+          `SELECT c.id AS chunk_id, c.file_id, c.embedding
+           FROM file_chunks c
+           JOIN files f ON f.id = c.file_id
+           WHERE c.embedding IS NOT NULL
+             AND (c.embedding_model IS NULL OR c.embedding_model = ?)
+             ${clause}`
+        )
+        .all(modelId, ...params) as Array<{ chunk_id: number; file_id: number; embedding: Buffer | null }>;
+      for (const r of rows) {
+        if (!r.embedding || (r.embedding.byteLength >>> 2) !== queryVec.length) continue;
+        const sim = dotProduct(queryVec, decodeVector(r.embedding));
+        const prev = bestMetaByFile.get(r.file_id);
+        if (!prev || sim > prev.score) {
+          bestMetaByFile.set(r.file_id, { chunk_id: r.chunk_id, score: sim });
+        }
       }
     }
 
