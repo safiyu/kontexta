@@ -1,5 +1,18 @@
 # Changelog
 
+## 8.2.0 (2026-12-06)
+
+### Added
+
+- **Welcome Screen Context Statistics (`WelcomeBanner` & `/api/welcome`).** Added a 4-card Context Statistics strip showing Context Files (KB, project, and repo counts), Total Context (estimated tokens, raw text bytes across KB and project files, and tag count), Size on Disk (SQLite vault + WAL + FTS5), and clickable Open Actions linking to `/actions`, plus an **Actions & Questions** quick-action button.
+- **Expanded 18-agent MCP, hooks & onboarding coverage.** Added automated MCP installers for **Windsurf** (`~/.codeium/windsurf/mcp_config.json`), **Antigravity** (`~/.gemini/config/mcp_config.json`), **Kiro** (`~/.kiro/settings/mcp.json`), **VS Code** (`User/mcp.json` under `servers`), **Zed** (`settings.json` under `context_servers` with JSONC comment/trailing-comma preservation), **OpenCode** (`opencode.json`/`.jsonc` under `mcp`), and **Kilo Code** (`kilo.json`/`.jsonc` under `mcp`); added `.roorules` onboarding & MCP snippet for **Roo Code**; added Linux and Windows Microsoft Store (`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\`) path detection for **Claude Desktop**; and updated `OnboardModal`, WebUI install snippets, `docs/MCP.md`, and `docs/HOOKS.md`.
+
+### Changed
+
+- **Clean Claude Code vs. Claude Desktop config separation.** Scoped `claude-desktop` (`Claude Desktop (Chat & Cowork)`) strictly to `claude_desktop_config.json` so it never collides with or overwrites `claude-code` entries in `~/.claude/settings.json`; clarified across UI, templates, and docs that `claude-code` covers CLI, IDE extensions, and local sessions in Claude Desktop's **Code** tab.
+- **Zero-copy vector search slab & SQLite `node:sqlite` optimizations.** Replaced per-query `Float32Array` buffer copies with a contiguous `VectorSlab` cache (`packages/core/src/retrieval/vectors.ts`, `hybrid.ts`), added an LRU prepared-statement cache (256-entry cap, cleared on DDL/`exec`/`close`), plain-object row normalization, `mmap_size`, and `PRAGMA optimize` on close across `kxta-core` and `kontexta-relay`.
+- **Faster Knowledge Graph, Hygiene, WebUI badges & cleaner CLI startup.** Pre-compiled `/api/graph` Pass 1B regexes with substring pre-filtering, symmetric Pass 3A pairs, and skipped TF-IDF fallback when all nodes are embedded; eliminated the N+1 `fts_index` query in `hygiene.ts` via `LEFT JOIN` and pre-tokenized project file paths; replaced frequent WebUI badge polling with debounced, cached WebSocket `badges` push updates (`60s` fallback); and passed `--disable-warning=ExperimentalWarning` in `packages/cli/src/start.ts`.
+
 ## 8.1.0 (2026-12-05)
 
 ### Added

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { closeDatabase, getDatabase, resetDataDirCache } from "kxta-core";
+import { AGENTS, closeDatabase, getDatabase, resetDataDirCache } from "kxta-core";
 
 describe("ensureHooksStaged", () => {
   let dataDir: string;
@@ -17,7 +17,7 @@ describe("ensureHooksStaged", () => {
     expect(existsSync(join(dataDir, "hooks", "emit.mjs"))).toBe(true);
     expect(JSON.parse(readFileSync(join(dataDir, "hooks", "projects.json"), "utf8"))).toEqual({ version: 1, projects: [] });
     const n = getDatabase().prepare("SELECT COUNT(*) AS c FROM agents").get() as { c: number };
-    expect(n.c).toBe(15);
+    expect(n.c).toBe(AGENTS.length);
     const before = readFileSync(join(dataDir, "hooks", "emit.mjs"), "utf8");
     ensureHooksStaged();
     expect(readFileSync(join(dataDir, "hooks", "emit.mjs"), "utf8")).toBe(before);

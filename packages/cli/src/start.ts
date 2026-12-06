@@ -82,7 +82,7 @@ export async function runStart(): Promise<never> {
   }
 
   const server = resolveServerEntry();
-  const child: ChildProcess = spawn(process.execPath, [server], {
+  const child: ChildProcess = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', server], {
     stdio: ['ignore', 'inherit', 'inherit'],
     env: {
       ...process.env,

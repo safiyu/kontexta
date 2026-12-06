@@ -1,5 +1,5 @@
 export const CLIENTS = [
-  "claude-code", "claude-desktop", "cursor", "codex", "gemini", "antigravity", "continue", "aider", "cline", "copilot", "hermes", "generic",
+  "claude-code", "claude-desktop", "cursor", "windsurf", "codex", "gemini", "kiro", "antigravity", "opencode", "continue", "aider", "cline", "copilot", "vscode", "zed", "kilo-code", "roo-code", "hermes", "generic",
 ] as const;
 export type Client = typeof CLIENTS[number];
 
@@ -89,7 +89,11 @@ function claudeCodeShell(vars: TemplateVars, install: Install): Snippet {
   return {
     kind: "shell",
     body: `claude mcp add kxta -s user \\${envFlag}\n  ${tail}`,
-    notes: [dataDirNote(vars, install), ...npmNotes(vars, install)],
+    notes: [
+      dataDirNote(vars, install),
+      ...npmNotes(vars, install),
+      "Covers Claude Code CLI, IDE extensions, and local sessions in Claude Desktop's Code tab (~/.claude.json for MCP, ~/.claude/settings.json for hooks & tool approvals).",
+    ],
   };
 }
 
@@ -245,32 +249,133 @@ ${args.map(a => `      - "${yamlDq(a)}"`).join("\n")}${envBlock}`;
   };
 }
 
+function claudeDesktopSnippet(vars: TemplateVars, install: Install): Snippet {
+  const snip = genericJson(vars, install);
+  return {
+    ...snip,
+    notes: [
+      ...snip.notes,
+      "Claude Desktop Chat & Cowork read claude_desktop_config.json. The integrated Code tab also uses ~/.claude.json, ~/.claude/settings.json, and CLAUDE.md (connect both `claude-desktop` and `claude-code`).",
+    ],
+  };
+}
+
+function localArrayJson(vars: TemplateVars, install: Install, clientLabel: string, pathHint: string): Snippet {
+  const command = install === "docker" ? "docker" : install === "npm" ? "npx" : "node";
+  const hostDir = vars.hostDataDir || vars.dataDir;
+  const args =
+    install === "docker"
+      ? ["run", "--rm", "-i", "-v", `${hostDir}:/app/data`, `safiyu/kontexta:${vars.version}`, "mcp"]
+      : install === "npm"
+        ? npmArgs(vars)
+        : [vars.sourceEntrypoint];
+  const env = install === "docker" || !vars.isDefaultDir ? { KONTEXTA_DATA_DIR: vars.dataDir } : undefined;
+  const entry: Record<string, unknown> = {
+    type: "local",
+    command: [command, ...args],
+    enabled: true,
+  };
+  if (env) entry.environment = env;
+  const body = JSON.stringify({ mcp: { kxta: entry } }, null, 2);
+  return {
+    kind: "json",
+    body,
+    notes: [
+      dataDirNote(vars, install),
+      ...npmNotes(vars, install),
+      `${clientLabel} uses a combined \`command\` array and \`environment\` object under the \`mcp\` root key in ${pathHint}.`,
+    ],
+  };
+}
+
+function vscodeSnippet(vars: TemplateVars, install: Install): Snippet {
+  const command = install === "docker" ? "docker" : install === "npm" ? "npx" : "node";
+  const hostDir = vars.hostDataDir || vars.dataDir;
+  const args =
+    install === "docker"
+      ? ["run", "--rm", "-i", "-v", `${hostDir}:/app/data`, `safiyu/kontexta:${vars.version}`, "mcp"]
+      : install === "npm"
+        ? npmArgs(vars)
+        : [vars.sourceEntrypoint];
+  const env = install === "docker" || !vars.isDefaultDir ? { KONTEXTA_DATA_DIR: vars.dataDir } : undefined;
+  const serverConfig: Record<string, unknown> = { type: "stdio", command, args };
+  if (env) serverConfig.env = env;
+  const body = JSON.stringify({ servers: { kxta: serverConfig } }, null, 2);
+  return {
+    kind: "json",
+    body,
+    notes: [
+      dataDirNote(vars, install),
+      ...npmNotes(vars, install),
+      "VS Code Copilot MCP uses top-level `servers` (not `mcpServers`) in your user mcp.json or workspace .vscode/mcp.json.",
+    ],
+  };
+}
+
+function zedSnippet(vars: TemplateVars, install: Install): Snippet {
+  const command = install === "docker" ? "docker" : install === "npm" ? "npx" : "node";
+  const hostDir = vars.hostDataDir || vars.dataDir;
+  const args =
+    install === "docker"
+      ? ["run", "--rm", "-i", "-v", `${hostDir}:/app/data`, `safiyu/kontexta:${vars.version}`, "mcp"]
+      : install === "npm"
+        ? npmArgs(vars)
+        : [vars.sourceEntrypoint];
+  const env = install === "docker" || !vars.isDefaultDir ? { KONTEXTA_DATA_DIR: vars.dataDir } : undefined;
+  const serverConfig: Record<string, unknown> = { command, args };
+  if (env) serverConfig.env = env;
+  const body = JSON.stringify({ context_servers: { kxta: serverConfig } }, null, 2);
+  return {
+    kind: "json",
+    body,
+    notes: [
+      dataDirNote(vars, install),
+      ...npmNotes(vars, install),
+      "Zed reads MCP servers from `context_servers` in settings.json.",
+    ],
+  };
+}
+
 const TEMPLATES: Record<Client, (vars: TemplateVars, install: Install) => Snippet> = {
   "claude-code": claudeCodeShell,
-  "claude-desktop": genericJson,
+  "claude-desktop": claudeDesktopSnippet,
   cursor: genericJson,
+  windsurf: genericJson,
   codex: codexShell,
   gemini: genericJson,
+  kiro: genericJson,
   antigravity: genericJson,
+  opencode: (vars, install) => localArrayJson(vars, install, "OpenCode", "~/.config/opencode/opencode.json"),
   "continue": continueSnippet,
   aider: aiderSnippet,
   cline: clineSnippet,
   copilot: copilotSnippet,
+  vscode: vscodeSnippet,
+  zed: zedSnippet,
+  "kilo-code": (vars, install) => localArrayJson(vars, install, "Kilo Code", "~/.config/kilo/kilo.json"),
+  "roo-code": genericJson,
   hermes: hermesSnippet,
   generic: genericJson,
 };
 
 const CLIENT_CONFIG_PATHS: Record<Client, string> = {
-  "claude-code": "Run this command in your terminal to configure Claude Code.",
-  "claude-desktop": "macOS: ~/Library/Application Support/Claude/claude_desktop_config.json\nWindows: %APPDATA%\\Claude\\claude_desktop_config.json",
-  "cursor": "Settings → Features → MCP (or paste into your configuration file)",
+  "claude-code": "Run in terminal. Writes ~/.claude.json (MCP) and ~/.claude/settings.json (hooks & approvals) — also read by Claude Desktop's Code tab.",
+  "claude-desktop": "macOS: ~/Library/Application Support/Claude/claude_desktop_config.json\nWindows: %APPDATA%\\Claude\\claude_desktop_config.json (MS Store: %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude\\claude_desktop_config.json)\nLinux: ~/.config/Claude/claude_desktop_config.json\nCode tab: uses the Claude Code entry (~/.claude.json + ~/.claude/settings.json)",
+  "cursor": "~/.cursor/mcp.json (Settings -> Features -> MCP)",
+  "windsurf": "~/.codeium/windsurf/mcp_config.json",
   "codex": "~/.codex/config.toml ([mcp_servers.kxta]), written by `codex mcp add`",
   "gemini": "~/.gemini/settings.json",
+  "kiro": "~/.kiro/settings/mcp.json (or project .kiro/settings/mcp.json)",
   "antigravity": "~/.gemini/config/mcp_config.json",
+  "opencode": "~/.config/opencode/opencode.json (or project opencode.json)",
   "continue": "~/.continue/mcpServers/kontexta.yaml",
   "aider": ".aider.conf.yml (global or project-local)",
   "cline": "~/.cline/mcp_settings.json (Cline extension for VS Code / Cursor)",
   "copilot": "~/.copilot/mcp-config.json (or $COPILOT_HOME/mcp-config.json), GitHub Copilot CLI",
+  "vscode": "macOS: ~/Library/Application Support/Code/User/mcp.json\nWindows: %APPDATA%\\Code\\User\\mcp.json\nLinux: ~/.config/Code/User/mcp.json (or workspace .vscode/mcp.json)",
+  "zed": "~/.config/zed/settings.json (Windows: %APPDATA%\\Zed\\settings.json)",
+  "kilo-code": "~/.config/kilo/kilo.json (or project .kilo/kilo.json)",
+  "roo-code": "Paste into Roo Code MCP settings UI or project .roo/mcp.json",
   "hermes": "~/.hermes/config.yaml (or $HERMES_HOME/config.yaml), under the `mcp_servers` key. Restart Hermes after editing.",
   "generic": "Paste into your AI client's MCP configuration settings or file."
 };

@@ -16,6 +16,9 @@ const read = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 
 describe.each([
   { id: "cursor", rel: [".cursor", "mcp.json"] },
+  { id: "windsurf", rel: [".codeium", "windsurf", "mcp_config.json"] },
+  { id: "antigravity", rel: [".gemini", "config", "mcp_config.json"] },
+  { id: "kiro", rel: [".kiro", "settings", "mcp.json"] },
   { id: "cline", rel: [".cline", "mcp_settings.json"] },
   { id: "gemini", rel: [".gemini", "settings.json"] },
   { id: "copilot", rel: [".copilot", "mcp-config.json"] },
@@ -150,12 +153,93 @@ describe("documented per-agent entry fields", () => {
   });
 });
 
-describe("claude-desktop paths by platform", () => {
+describe("claude-desktop paths by platform & isolation", () => {
   const i = MCP_INSTALLERS["claude-desktop"];
   const base = { entry: ENTRY, approval: "prompt" as const, previousApproval: "prompt" as const, tools: TOOLS, version: "1" };
-  it("windows uses APPDATA, linux is unsupported", () => {
+
+  it("resolves macOS, Windows (APPDATA + MS Store), and Linux paths", () => {
+    expect(i.configPath({ ...base, home: "/u", platform: "darwin" })).toBe("/u/Library/Application Support/Claude/claude_desktop_config.json");
     expect(i.configPath({ ...base, home: "C:/u", platform: "win32", env: { APPDATA: "C:/u/AppData/Roaming" } })).toMatch(/AppData[\\/]Roaming[\\/]Claude[\\/]claude_desktop_config\.json$/);
-    expect(() => i.configPath({ ...base, home: "/h", platform: "linux" })).toThrow(/Linux/);
+    expect(i.configPath({ ...base, home: "/h", platform: "linux", env: {} })).toBe("/h/.config/Claude/claude_desktop_config.json");
+
+    const winHome = mkdtempSync(join(tmpdir(), "kontexta-win-cd-"));
+    try {
+      const appData = join(winHome, "AppData", "Roaming");
+      const localAppData = join(winHome, "AppData", "Local");
+      const msStoreDir = join(localAppData, "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude");
+      mkdirSync(msStoreDir, { recursive: true });
+      const resolvedStore = i.configPath({ ...base, home: winHome, platform: "win32", env: { APPDATA: appData, LOCALAPPDATA: localAppData } });
+      expect(resolvedStore).toBe(join(msStoreDir, "claude_desktop_config.json"));
+
+      const stdDir = join(appData, "Claude");
+      mkdirSync(stdDir, { recursive: true });
+      writeFileSync(join(stdDir, "claude_desktop_config.json"), "{}");
+      const resolvedStd = i.configPath({ ...base, home: winHome, platform: "win32", env: { APPDATA: appData, LOCALAPPDATA: localAppData } });
+      expect(resolvedStd).toBe(join(stdDir, "claude_desktop_config.json"));
+    } finally {
+      rmSync(winHome, { recursive: true, force: true });
+    }
+  });
+
+  it("never modifies ~/.claude/settings.json on install or uninstall", () => {
+    const home = mkdtempSync(join(tmpdir(), "kontexta-cd-"));
+    try {
+      mkdirSync(join(home, ".config", "Claude"), { recursive: true });
+      mkdirSync(join(home, ".claude"), { recursive: true });
+      const claudeSettings = join(home, ".claude", "settings.json");
+      writeFileSync(claudeSettings, JSON.stringify({ permissions: { allow: ["mcp__kxta"] }, hooks: { Stop: [] } }));
+
+      const res = i.install({ ...base, home, platform: "linux", env: {}, approval: "prompt", previousApproval: "prompt" });
+      expect(res.changed).toBe(true);
+      expect(res.notes.join(" ")).toMatch(/Code tab/);
+      expect(read(claudeSettings)).toEqual({ permissions: { allow: ["mcp__kxta"] }, hooks: { Stop: [] } });
+
+      i.uninstall({ ...base, home, platform: "linux", env: {}, approval: "prompt", previousApproval: "prompt" });
+      expect(read(claudeSettings)).toEqual({ permissions: { allow: ["mcp__kxta"] }, hooks: { Stop: [] } });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("custom rootKey installers (vscode & zed)", () => {
+  let home: string;
+  beforeEach(() => { home = mkdtempSync(join(tmpdir(), "kontexta-mcp-")); });
+  afterEach(() => rmSync(home, { recursive: true, force: true }));
+  const base = (over: Partial<McpCtx> = {}): McpCtx => ({ home, entry: ENTRY, approval: "prompt", previousApproval: "prompt", tools: TOOLS, version: "1", platform: "linux", env: {}, ...over });
+
+  it("vscode writes under `servers` with `type: stdio` and cleans up cleanly on uninstall", () => {
+    mkdirSync(join(home, ".config", "Code", "User"), { recursive: true });
+    const res = MCP_INSTALLERS.vscode.install(base());
+    expect(res.changed).toBe(true);
+    const p = join(home, ".config", "Code", "User", "mcp.json");
+    expect(read(p).servers.kxta).toMatchObject({ type: "stdio", ...ENTRY });
+    expect(MCP_INSTALLERS.vscode.status(base())).toMatchObject({ installed: true, current: true });
+    MCP_INSTALLERS.vscode.uninstall(base());
+    expect(read(p).servers).toBeUndefined();
+  });
+
+  it("zed writes under `context_servers` without clobbering user settings and supports JSONC comments/trailing commas", () => {
+    mkdirSync(join(home, ".config", "zed"), { recursive: true });
+    const p = join(home, ".config", "zed", "settings.json");
+    writeFileSync(
+      p,
+      `// Zed settings\n{\n  /* block comment */\n  "theme": "One Dark",\n  "homepage": "https://zed.dev/docs",\n  "buffer_font_size": 14,\n}\n`
+    );
+    MCP_INSTALLERS.zed.install(base());
+    expect(read(p)).toMatchObject({
+      theme: "One Dark",
+      homepage: "https://zed.dev/docs",
+      buffer_font_size: 14,
+      context_servers: { kxta: ENTRY },
+    });
+    expect(MCP_INSTALLERS.zed.status(base())).toMatchObject({ installed: true, current: true });
+    MCP_INSTALLERS.zed.uninstall(base());
+    expect(read(p)).toEqual({
+      theme: "One Dark",
+      homepage: "https://zed.dev/docs",
+      buffer_font_size: 14,
+    });
   });
 });
 

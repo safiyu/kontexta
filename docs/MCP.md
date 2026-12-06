@@ -55,17 +55,24 @@ Only user-level config is touched (never a project repo), only the `kxta` entry 
 
 | Agent | What is written | Tool approval from config |
 |---|---|---|
-| Claude Code | `claude mcp add kxta -s user …` (needs `claude` on PATH) | `permissions.allow` in `~/.claude/settings.json` |
-| Claude Desktop | `mcpServers.kxta` in `claude_desktop_config.json` (macOS, Windows) | app UI only |
+| Claude Code | `claude mcp add kxta -s user …` into `~/.claude.json` (covers CLI, IDE extensions & Claude Desktop's Code tab) | `permissions.allow` in `~/.claude/settings.json` |
+| Claude Desktop (Chat & Cowork) | `mcpServers.kxta` in `claude_desktop_config.json` (macOS, Windows incl. MS Store, Linux) | app UI only |
 | Gemini CLI | `mcpServers.kxta` in `~/.gemini/settings.json` | `permissions.allow` (`mcp(kxta/*)`) |
 | Cursor | `mcpServers.kxta` in `~/.cursor/mcp.json` (documented `type: stdio`) | app UI only |
+| Windsurf | `mcpServers.kxta` in `~/.codeium/windsurf/mcp_config.json` | app UI only |
+| Antigravity | `mcpServers.kxta` in `~/.gemini/config/mcp_config.json` | app UI only |
+| Kiro | `mcpServers.kxta` in `~/.kiro/settings/mcp.json` (`$KIRO_HOME` honoured) | app UI only |
 | Codex | `codex mcp add kxta …` (writes `[mcp_servers.kxta]` in `~/.codex/config.toml`; needs `codex` on PATH) | app UI only |
 | GitHub Copilot CLI | `mcpServers.kxta` in `~/.copilot/mcp-config.json` (`$COPILOT_HOME` honoured) | app UI only |
+| VS Code (Copilot) | `servers.kxta` (`type: "stdio"`) in `User/mcp.json` (macOS, Windows, Linux) | app UI only |
+| Zed | `context_servers.kxta` in `~/.config/zed/settings.json` (Windows: `%APPDATA%\Zed\settings.json`; JSONC-safe) | app UI only |
+| OpenCode | `mcp.kxta` (`type: "local"`, command array) in `~/.config/opencode/opencode.json` (or `.jsonc`) | app UI only |
+| Kilo Code | `mcp.kxta` (`type: "local"`, command array) in `~/.config/kilo/kilo.json` (or `.jsonc`) | app UI only |
 | Cline | `mcpServers.kxta` in `~/.cline/mcp_settings.json` | `alwaysAllow` |
 | Continue | its own file, `~/.continue/mcpServers/kontexta.yaml` | app UI only |
 | Hermes | `mcp_servers.kxta` in `~/.hermes/config.yaml` (default profile) | not needed: Hermes approves commands and file writes, not MCP tools |
 
-Not yet automated: Antigravity (use the INSTALL tab snippet). Paths and formats come from each agent's documentation or a working config, and have not been exercised against the running agents; the `codex mcp add` argument syntax is from memory of the Codex CLI, so check `codex mcp list` after the first install.
+Snippet / file-based only: **Roo Code** (paste into Roo Code MCP settings UI or `.roo/mcp.json`; rules in `.roorules`) and **Aider** (no native MCP; file rules in `.aider/kontexta.md`). Paths and formats come from each agent's documentation or a working config.
 
 **Tool approval.** By default the agent asks before each kxta tool call. `--approval safe` allows every tool except the destructive ones (the delete tools, `files_restore`); `--approval all` allows every tool, including those, and per-project hands tools that run scripts. The dashboard asks you to confirm `all` and lists exactly what it covers. Agents with "app UI only" keep asking: approve there. The kxta tools themselves never write into a project repo.
 
@@ -154,13 +161,22 @@ Use absolute paths — most clients launch the process from their own working di
 
 **Configuration paths:**
 
+- **Claude Code (CLI, IDE & Desktop Code tab)**: `~/.claude.json` (MCP) and `~/.claude/settings.json` (hooks + tool permissions)
+- **Claude Desktop (Chat & Cowork)**: `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS), `%APPDATA%\Claude\claude_desktop_config.json` or `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\claude_desktop_config.json` (Windows / MS Store), or `~/.config/Claude/claude_desktop_config.json` (Linux)
+- **Cursor**: `~/.cursor/mcp.json` (`Settings → Features → MCP`)
+- **Windsurf**: `~/.codeium/windsurf/mcp_config.json`
 - **Antigravity**: `~/.gemini/config/mcp_config.json` (or `.agents/mcp_config.json`)
 - **Gemini CLI**: `~/.gemini/settings.json`
-- **Claude Desktop**: `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or `%APPDATA%\Claude\claude_desktop_config.json` (Windows)
-- **Codex**: `.codex/mcp_servers.json`
-- **Continue.dev**: `~/.continue/config.json` — add to the `mcpServers` array.
-- **Cursor**: `Settings → Features → MCP`
+- **Kiro**: `~/.kiro/settings/mcp.json` (or `$KIRO_HOME/settings/mcp.json`)
+- **Codex**: `~/.codex/config.toml` (`[mcp_servers.kxta]`)
+- **GitHub Copilot CLI**: `~/.copilot/mcp-config.json` (`$COPILOT_HOME/mcp-config.json`)
+- **VS Code (Copilot)**: `~/Library/Application Support/Code/User/mcp.json` (macOS), `%APPDATA%\Code\User\mcp.json` (Windows), or `~/.config/Code/User/mcp.json` (Linux), under top-level `servers`
+- **Zed**: `~/.config/zed/settings.json` (`%APPDATA%\Zed\settings.json` on Windows), under top-level `context_servers`
+- **OpenCode**: `~/.config/opencode/opencode.json` (or `.jsonc`), under top-level `mcp`
+- **Kilo Code**: `~/.config/kilo/kilo.json` (or `.jsonc`), under top-level `mcp`
+- **Continue**: `~/.continue/mcpServers/kontexta.yaml`
 - **Cline**: `~/.cline/mcp_settings.json` — the Cline extension for VS Code / Cursor reads this file directly. After adding the config, reload the VS Code / Cursor window.
+- **Roo Code**: Roo Code MCP settings UI or project `.roo/mcp.json`
 - **Hermes Agent**: Hermes uses a `mcp_servers` key in `~/.hermes/config.yaml` (or `$HERMES_HOME/config.yaml` when a profile/home override is set). Paste the YAML block from the dashboard's Configure section under it — the `env`/data-directory rules are the same. Two Hermes specifics: MCP servers are loaded at startup only, so restart Hermes after editing (no hot-reload); and on Windows, a bare `npx` command fails to spawn because it is a `.cmd` shim — use the full path instead (e.g. `command: "C:/Program Files/nodejs/npx.cmd"`).
 
 Example Hermes configuration (npm install):

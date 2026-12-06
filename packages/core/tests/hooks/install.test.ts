@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, existsSync
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createDatabase, closeDatabase, getDatabase } from "../../src/db/index.js";
+import { AGENTS } from "../../src/hooks/agents.js";
 import { syncAgentRows, setEnabled, listAgents } from "../../src/hooks/registry.js";
 import { EMITTER_VERSION, stagedEmitterPath } from "../../src/hooks/stage.js";
 import { installHooks, uninstallHooks, hooksStatus, reconcile } from "../../src/hooks/install.js";
@@ -81,7 +82,7 @@ describe("hooksStatus", () => {
     installHooks(["claude-code"], opts());
     writeFileSync(stagedEmitterPath(dataDir), "// kontexta-hooks v0.0.1\n");
     const s = hooksStatus(opts());
-    expect(s).toHaveLength(15);
+    expect(s).toHaveLength(AGENTS.length);
     const cc = s.find((r) => r.id === "claude-code")!;
     expect(cc).toMatchObject({ hooks_installed: true, config_present: true, emitter_version_on_disk: "0.0.1", emitter_stale: true });
     expect(cc.config_path).toBe(join(home, ".claude", "settings.json"));

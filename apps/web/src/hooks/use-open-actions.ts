@@ -31,10 +31,14 @@ export function useOpenActionsCount(): number {
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       void fetchCount();
-    }, 30_000);
+    }, 60_000);
 
     const handleChanged = () => {
       void fetchCount();
+    };
+    const handleBadges = (e: Event) => {
+      const n = (e as CustomEvent<{ open_actions?: number }>).detail?.open_actions;
+      if (!cancelled && typeof n === "number") setOpenTotal(n);
     };
     const handleVisibility = () => {
       if (typeof document !== "undefined" && !document.hidden) {
@@ -43,6 +47,7 @@ export function useOpenActionsCount(): number {
     };
 
     window.addEventListener("kontexta:actions-changed", handleChanged);
+    window.addEventListener("kontexta:badges", handleBadges);
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", handleVisibility);
     }
@@ -51,6 +56,7 @@ export function useOpenActionsCount(): number {
       cancelled = true;
       clearInterval(interval);
       window.removeEventListener("kontexta:actions-changed", handleChanged);
+      window.removeEventListener("kontexta:badges", handleBadges);
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", handleVisibility);
       }

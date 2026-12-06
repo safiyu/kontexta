@@ -19,6 +19,10 @@ export interface JsonServersSpec {
   label: string;
   /** Config file path; may throw when the agent does not exist on this platform. */
   path: (ctx: McpCtx) => string;
+  /** Top-level JSON property holding the servers map (default: "mcpServers"). */
+  rootKey?: string;
+  /** Allow JSON with Comments and trailing commas (JSONC) when reading existing config. */
+  allowJsonc?: boolean;
   entryHints?: McpInstaller["entryHints"];
   /** Documented defaults for keys the user has not set (existing values are never overwritten). */
   entryExtras?: Record<string, unknown>;
@@ -28,10 +32,10 @@ export interface JsonServersSpec {
   entryApproval?: boolean;
 }
 
-function serversOf(cfg: Json, path: string): Json {
-  if (cfg.mcpServers === undefined) return {};
-  if (!isObj(cfg.mcpServers)) throw new MalformedConfigError(path, '"mcpServers" is not an object');
-  return cfg.mcpServers;
+function serversOf(cfg: Json, path: string, rootKey = "mcpServers"): Json {
+  if (cfg[rootKey] === undefined) return {};
+  if (!isObj(cfg[rootKey])) throw new MalformedConfigError(path, `"${rootKey}" is not an object`);
+  return cfg[rootKey];
 }
 
 export function applyConfigApproval(cfg: Json, spec: NonNullable<JsonServersSpec["configApproval"]>, ctx: McpCtx, path: string): Json {
@@ -52,6 +56,7 @@ export function applyConfigApproval(cfg: Json, spec: NonNullable<JsonServersSpec
 }
 
 export function jsonServersInstaller(spec: JsonServersSpec): McpInstaller {
+  const rootKey = spec.rootKey ?? "mcpServers";
   return {
     id: spec.id,
     entryHints: spec.entryHints ?? {},
@@ -60,8 +65,8 @@ export function jsonServersInstaller(spec: JsonServersSpec): McpInstaller {
     install(ctx): McpResult {
       const path = spec.path(ctx);
       if (!existsSync(dirname(path))) throw new Error(`${spec.label} config folder not found (${dirname(path)}); open ${spec.label} once, or add the server by hand from the INSTALL tab`);
-      let cfg = readJsonConfig(path);
-      const servers = { ...serversOf(cfg, path) };
+      let cfg = readJsonConfig(path, { allowComments: spec.allowJsonc });
+      const servers = { ...serversOf(cfg, path, rootKey) };
       const prior = isObj(servers[SERVER_KEY]) ? (servers[SERVER_KEY] as Json) : {};
       const next: Json = { ...prior, command: ctx.entry.command, args: ctx.entry.args };
       // Only KONTEXTA_DATA_DIR is ours inside env; anything else the user put there stays.
@@ -76,7 +81,7 @@ export function jsonServersInstaller(spec: JsonServersSpec): McpInstaller {
         else next.alwaysAllow = tools === "*" ? ctx.tools.map((t) => t.name) : tools;
       }
       servers[SERVER_KEY] = next;
-      cfg = { ...cfg, mcpServers: servers };
+      cfg = { ...cfg, [rootKey]: servers };
       if (spec.configApproval) cfg = applyConfigApproval(cfg, spec.configApproval, ctx, path);
       const changed = writeJsonWithBackup(path, cfg, ctx.dryRun);
       return { agent: spec.id, path, changed, notes: [] };
@@ -84,11 +89,11 @@ export function jsonServersInstaller(spec: JsonServersSpec): McpInstaller {
     uninstall(ctx): McpResult {
       const path = spec.path(ctx);
       if (!existsSync(path)) return { agent: spec.id, path, changed: false, notes: [] };
-      let cfg = readJsonConfig(path);
-      const servers = { ...serversOf(cfg, path) };
+      let cfg = readJsonConfig(path, { allowComments: spec.allowJsonc });
+      const servers = { ...serversOf(cfg, path, rootKey) };
       delete servers[SERVER_KEY];
       cfg = { ...cfg };
-      if (Object.keys(servers).length > 0) cfg.mcpServers = servers; else delete cfg.mcpServers;
+      if (Object.keys(servers).length > 0) cfg[rootKey] = servers; else delete cfg[rootKey];
       if (spec.configApproval) cfg = applyConfigApproval(cfg, spec.configApproval, { ...ctx, approval: "prompt" }, path);
       return { agent: spec.id, path, changed: writeJsonWithBackup(path, cfg, ctx.dryRun), notes: [] };
     },
@@ -97,7 +102,7 @@ export function jsonServersInstaller(spec: JsonServersSpec): McpInstaller {
       const notes: string[] = [];
       try {
         path = spec.path(ctx);
-        const existing = serversOf(readJsonConfig(path), path)[SERVER_KEY];
+        const existing = serversOf(readJsonConfig(path, { allowComments: spec.allowJsonc }), path, rootKey)[SERVER_KEY];
         return { agent: spec.id, path, installed: existing !== undefined, current: sameEntry(existing, ctx.entry), entry: toServerEntry(existing), notes };
       } catch (e) {
         notes.push((e as Error).message);
@@ -120,12 +125,52 @@ export const geminiMcpInstaller = jsonServersInstaller({
   id: "gemini", label: "Gemini CLI", path: (c) => join(c.home, ".gemini", "settings.json"),
   configApproval: { isOurs: (r) => r === `mcp(${SERVER_KEY}/*)` || r.startsWith(`mcp(${SERVER_KEY}/`), rule: ruleOf, wildcard: `mcp(${SERVER_KEY}/*)` },
 });
-export const claudeDesktopMcpInstaller = jsonServersInstaller({
-  id: "claude-desktop", label: "Claude Desktop", entryHints: { absolute: true },
+export const windsurfMcpInstaller = jsonServersInstaller({
+  id: "windsurf",
+  label: "Windsurf",
+  path: (c) => join(c.home, ".codeium", "windsurf", "mcp_config.json"),
+  entryHints: { absolute: true },
+});
+
+export const antigravityMcpInstaller = jsonServersInstaller({
+  id: "antigravity",
+  label: "Antigravity",
+  path: (c) => join(c.home, ".gemini", "config", "mcp_config.json"),
+  entryHints: { absolute: true },
+});
+
+export const kiroMcpInstaller = jsonServersInstaller({
+  id: "kiro",
+  label: "Kiro",
+  path: (c) => join((c.env ?? process.env).KIRO_HOME || join(c.home, ".kiro"), "settings", "mcp.json"),
+  entryHints: { absolute: true },
+});
+
+export const vscodeMcpInstaller = jsonServersInstaller({
+  id: "vscode",
+  label: "VS Code",
+  rootKey: "servers",
+  entryHints: { absolute: true },
+  entryExtras: { type: "stdio" },
   path: (c) => {
     const platform = c.platform ?? process.platform;
-    if (platform === "darwin") return join(c.home, "Library", "Application Support", "Claude", "claude_desktop_config.json");
-    if (platform === "win32") return join((c.env ?? process.env).APPDATA ?? join(c.home, "AppData", "Roaming"), "Claude", "claude_desktop_config.json");
-    throw new Error("Claude Desktop is not available on Linux");
+    if (platform === "darwin") return join(c.home, "Library", "Application Support", "Code", "User", "mcp.json");
+    if (platform === "win32") return join((c.env ?? process.env).APPDATA ?? join(c.home, "AppData", "Roaming"), "Code", "User", "mcp.json");
+    const xdgConfig = (c.env ?? process.env).XDG_CONFIG_HOME;
+    return join(xdgConfig || join(c.home, ".config"), "Code", "User", "mcp.json");
+  },
+});
+
+export const zedMcpInstaller = jsonServersInstaller({
+  id: "zed",
+  label: "Zed",
+  rootKey: "context_servers",
+  allowJsonc: true,
+  entryHints: { absolute: true },
+  path: (c) => {
+    const platform = c.platform ?? process.platform;
+    if (platform === "win32") return join((c.env ?? process.env).APPDATA ?? join(c.home, "AppData", "Roaming"), "Zed", "settings.json");
+    const xdgConfig = (c.env ?? process.env).XDG_CONFIG_HOME;
+    return join(xdgConfig || join(c.home, ".config"), "zed", "settings.json");
   },
 });

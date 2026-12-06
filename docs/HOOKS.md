@@ -32,7 +32,7 @@ Caps live in `<data dir>/kontexta.json`:
 
 | Agent | Config written | Prompt | Reply | Q&A | Shell | Known limitations |
 |---|---|---|---|---|---|---|
-| Claude Code | `~/.claude/settings.json` | ✓ | ✓ (incl. subagents) | ✓ | ✓ | — |
+| Claude Code (CLI, IDE & Desktop Code tab) | `~/.claude/settings.json` | ✓ | ✓ (incl. subagents) | ✓ | ✓ | — |
 | Gemini CLI | `~/.gemini/settings.json` | ✓ | ✓ | ✗ | ✓ | No question tool exposed to hooks. |
 | Codex CLI | `~/.codex/hooks.json` | ✓ | ✓ | ✗ | ✓ | Shell commands are matched as `Bash`, per Codex's hook docs (earlier builds of this installer used raw tool names that never matched; the next reconcile repairs it, and Codex asks you to re-trust). Codex only runs hooks you have trusted: run `/hooks` in Codex to review and trust them, and re-trust after a reinstall. Older versions may also need `codex_hooks = true` in `~/.codex/config.toml`. |
 | GitHub Copilot CLI | `~/.copilot/hooks/kontexta.json` (or `$COPILOT_HOME/hooks/`) | ✓ | subagents only | ✗ | ✓ | Writes the documented `bash` and `powershell` keys. Main-agent `agentStop` exposes no message text yet. Verified against GitHub's hooks reference (2026-09-29). Windows uses the same file (`command` is cross-platform). |
@@ -43,7 +43,7 @@ Caps live in `<data dir>/kontexta.json`:
 | Kiro | not supported | ✗ | ✗ | ✗ | ✗ | See [Not supported](#not-supported). MCP capture only. |
 | Cline | `~/Documents/Cline/Hooks/{UserPromptSubmit,PostToolUse}` | ✓ | ✗ | ✗ | ✓ | No turn-end hook exists yet. Existing non-kontexta hook files are never overwritten. |
 | OpenCode | `~/.config/opencode/plugins/kontexta.ts` | ✓ | ✗ | ✗ | ✓ | Replies are not exposed to plugins. |
-| Claude Desktop, Continue, Aider | — | ✗ | ✗ | ✗ | ✗ | No hook API. MCP capture only. |
+| Claude Desktop (Chat & Cowork), Continue, Aider, VS Code, Zed, Kilo Code, Roo Code | — | ✗ | ✗ | ✗ | ✗ | No hook API. MCP capture only (Aider is rules-file only). |
 
 ### Not supported
 

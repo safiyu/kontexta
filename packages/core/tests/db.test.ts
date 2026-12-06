@@ -89,4 +89,21 @@ describe("Database", () => {
 
     expect(result.toLowerCase()).toBe("wal");
   });
+
+  it("caches prepared statements, returns standard plain-object prototypes, and clears cache on DDL exec", async () => {
+    testDir = mkdtempSync(join(tmpdir(), "kontexta-test-"));
+    testDbPath = join(testDir, "test.db");
+    const db = createDatabase(testDbPath);
+
+    const s1 = db.prepare("SELECT id, name FROM users WHERE id = ?");
+    const s2 = db.prepare("SELECT id, name FROM users WHERE id = ?");
+    expect(s1).toBe(s2);
+
+    const row = s1.get(1) as { id: number; name: string };
+    expect(Object.getPrototypeOf(row)).toBe(Object.prototype);
+
+    db.exec("CREATE TABLE IF NOT EXISTS test_cache_tbl (x INTEGER)");
+    const s3 = db.prepare("SELECT id, name FROM users WHERE id = ?");
+    expect(s3).not.toBe(s1);
+  });
 });

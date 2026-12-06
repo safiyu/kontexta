@@ -53,7 +53,7 @@ describe("agent-rules constants", () => {
 
   it("SCAFFOLDS covers every supported agent and returns a path + header", () => {
     const project = { name: "Demo", description: "x" } as any;
-    for (const agent of ["claude-code", "codex", "gemini", "antigravity", "cursor", "windsurf", "opencode", "continue", "aider", "cline", "copilot", "generic"] as const) {
+    for (const agent of ["claude-code", "claude-desktop", "codex", "gemini", "kiro", "antigravity", "cursor", "windsurf", "opencode", "continue", "aider", "cline", "copilot", "vscode", "zed", "kilo-code", "roo-code", "generic"] as const) {
       const s = SCAFFOLDS[agent];
       expect(s).toBeTruthy();
       expect(s.path).toMatch(/.+/);
@@ -61,9 +61,15 @@ describe("agent-rules constants", () => {
       expect(typeof header).toBe("string");
     }
     expect(SCAFFOLDS["claude-code"].path).toBe("CLAUDE.md");
+    expect(SCAFFOLDS["claude-desktop"].path).toBe("CLAUDE.md");
     expect(SCAFFOLDS.codex.path).toBe("AGENTS.md");
     expect(SCAFFOLDS.windsurf.path).toBe("AGENTS.md");
     expect(SCAFFOLDS.opencode.path).toBe("AGENTS.md");
+    expect(SCAFFOLDS.kiro.path).toBe(".kiro/steering/kontexta.md");
+    expect(SCAFFOLDS.vscode.path).toBe(".github/copilot-instructions.md");
+    expect(SCAFFOLDS.zed.path).toBe("AGENTS.md");
+    expect(SCAFFOLDS["kilo-code"].path).toBe("AGENTS.md");
+    expect(SCAFFOLDS["roo-code"].path).toBe(".roorules");
     expect(SCAFFOLDS.gemini.path).toBe("GEMINI.md");
     expect(SCAFFOLDS.cursor.path).toBe(".cursor/rules/kontexta.mdc");
     expect(SCAFFOLDS.continue.path).toBe(".continue/rules/kontexta.md");

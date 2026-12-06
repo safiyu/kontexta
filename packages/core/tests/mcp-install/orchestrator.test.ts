@@ -87,7 +87,7 @@ describe("MCP orchestrator", () => {
     expect(s).toMatchObject({ current: false, stale: true });
     expect(mcpStatus({ ...base() }).find((r) => r.id === "aider")!.mcp_supported).toBe(false);
     const support = Object.fromEntries(mcpStatus({ ...base() }).map((r) => [r.id, r.approval_supported]));
-    expect(support).toMatchObject({ "claude-code": true, gemini: true, cline: true, cursor: false, hermes: false, continue: false, codex: false, copilot: false });
+    expect(support).toMatchObject({ "claude-code": true, "claude-desktop": false, gemini: true, cline: true, cursor: false, hermes: false, continue: false, codex: false, copilot: false, vscode: false, zed: false, opencode: false, "kilo-code": false });
   });
 
   it("docker mode needs the host dir; with it the entry mounts it", () => {

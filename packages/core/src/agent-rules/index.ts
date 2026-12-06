@@ -75,16 +75,22 @@ export const POST_TOOL_USE_HOOK_SNIPPET = JSON.stringify({
 
 export type AgentId =
   | "claude-code"
+  | "claude-desktop"
   | "codex"
   | "gemini"
   | "antigravity"
   | "cursor"
   | "windsurf"
+  | "kiro"
   | "opencode"
   | "continue"
   | "aider"
   | "cline"
   | "copilot"
+  | "vscode"
+  | "zed"
+  | "kilo-code"
+  | "roo-code"
   | "generic";
 
 interface ProjectMeta {
@@ -104,27 +110,33 @@ const claudeStyleHeader = (p: ProjectMeta) =>
   p.description ? `# ${p.name}\n\n${p.description}\n\n` : `# ${p.name}\n\n`;
 
 export const SCAFFOLDS: Record<AgentId, ScaffoldDef> = {
-  "claude-code": { path: "CLAUDE.md", header: claudeStyleHeader },
-  codex:         { path: AGENTS_MD, header: claudeStyleHeader },
-  gemini:        { path: "GEMINI.md", header: claudeStyleHeader },
-  antigravity:   { path: "ANTIGRAVITY.md", header: claudeStyleHeader },
-  cursor:        {
+  "claude-code":    { path: "CLAUDE.md", header: claudeStyleHeader },
+  "claude-desktop": { path: "CLAUDE.md", header: claudeStyleHeader },
+  codex:            { path: AGENTS_MD, header: claudeStyleHeader },
+  gemini:           { path: "GEMINI.md", header: claudeStyleHeader },
+  antigravity:      { path: "ANTIGRAVITY.md", header: claudeStyleHeader },
+  cursor:           {
     path: ".cursor/rules/kontexta.mdc",
     header: (p) => `---\ndescription: kontexta workflow rules for ${p.name}\nalwaysApply: true\n---\n\n`,
   },
-  windsurf:      { path: AGENTS_MD, header: claudeStyleHeader },
-  opencode:      { path: AGENTS_MD, header: claudeStyleHeader },
-  continue:      {
+  windsurf:         { path: AGENTS_MD, header: claudeStyleHeader },
+  kiro:             { path: ".kiro/steering/kontexta.md", header: claudeStyleHeader },
+  opencode:         { path: AGENTS_MD, header: claudeStyleHeader },
+  continue:         {
     path: ".continue/rules/kontexta.md",
     header: (p) => `# kontexta rules — ${p.name}\n\n`,
   },
-  aider:         {
+  aider:            {
     path: ".aider/kontexta.md",
     header: (p) => `<!--\n  kontexta rules for Aider — ${p.name}\n  To enable, add this to your .aider.conf.yml:\n  read:\n    - .aider/kontexta.md\n-->\n\n`,
   },
-  cline:         { path: ".clinerules", header: claudeStyleHeader },
-  copilot:       { path: ".github/copilot-instructions.md", header: claudeStyleHeader },
-  generic:       { path: AGENTS_MD, header: claudeStyleHeader },
+  cline:            { path: ".clinerules", header: claudeStyleHeader },
+  copilot:          { path: ".github/copilot-instructions.md", header: claudeStyleHeader },
+  vscode:           { path: ".github/copilot-instructions.md", header: claudeStyleHeader },
+  zed:              { path: AGENTS_MD, header: claudeStyleHeader },
+  "kilo-code":      { path: AGENTS_MD, header: claudeStyleHeader },
+  "roo-code":       { path: ".roorules", header: claudeStyleHeader },
+  generic:          { path: AGENTS_MD, header: claudeStyleHeader },
 };
 
 /** Shared candidate-path builder for rules-block.md and rules-reference.md. */
@@ -226,9 +238,11 @@ export const KONTEXTA_MD = "KONTEXTA.md";
 // injectOrUpdate writes HTML-comment markers (<!-- BEGIN... -->) which would
 // syntax-corrupt YAML. Aider's rules go in .aider/kontexta.md (see SCAFFOLDS),
 // referenced from the YAML via a `read:` directive.
-const ROOT_FILES = [AGENTS_MD, "CLAUDE.md", "GEMINI.md", "ANTIGRAVITY.md", ".clinerules", ".github/copilot-instructions.md"] as const;
+const ROOT_FILES = [AGENTS_MD, "CLAUDE.md", "GEMINI.md", "ANTIGRAVITY.md", ".clinerules", ".roorules", ".github/copilot-instructions.md"] as const;
 const SUBDIR_GLOBS = [
   { dir: ".cursor/rules", ext: ".mdc" },
+  { dir: ".windsurf/rules", ext: ".md" },
+  { dir: ".kiro/steering", ext: ".md" },
   { dir: ".continue/rules", ext: ".md" },
   { dir: ".aider", ext: ".md" },
 ] as const;

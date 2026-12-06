@@ -3,7 +3,7 @@ export interface AgentMeta {
   name: string;
   hooksSupported: boolean;
   onboardable: boolean;
-  /** True when `kontexta connect` can write this agent's MCP config (Phase 1 set). */
+  /** True when `kontexta connect` can write this agent's MCP config. */
   mcpInstallable: boolean;
 }
 
@@ -13,15 +13,19 @@ export const AGENTS = [
   { id: "gemini", name: "Gemini CLI", hooksSupported: true, onboardable: true, mcpInstallable: true },
   { id: "copilot", name: "GitHub Copilot CLI", hooksSupported: true, onboardable: true, mcpInstallable: true },
   { id: "cursor", name: "Cursor", hooksSupported: true, onboardable: true, mcpInstallable: true },
-  { id: "windsurf", name: "Windsurf", hooksSupported: true, onboardable: true, mcpInstallable: false },
-  { id: "kiro", name: "Kiro", hooksSupported: false, onboardable: false, mcpInstallable: false },
+  { id: "windsurf", name: "Windsurf", hooksSupported: true, onboardable: true, mcpInstallable: true },
+  { id: "kiro", name: "Kiro", hooksSupported: false, onboardable: true, mcpInstallable: true },
   { id: "cline", name: "Cline", hooksSupported: true, onboardable: true, mcpInstallable: true },
-  { id: "opencode", name: "OpenCode", hooksSupported: true, onboardable: true, mcpInstallable: false },
-  { id: "claude-desktop", name: "Claude Desktop", hooksSupported: false, onboardable: false, mcpInstallable: true },
-  { id: "antigravity", name: "Antigravity", hooksSupported: true, onboardable: true, mcpInstallable: false },
+  { id: "opencode", name: "OpenCode", hooksSupported: true, onboardable: true, mcpInstallable: true },
+  { id: "claude-desktop", name: "Claude Desktop (Chat & Cowork)", hooksSupported: false, onboardable: true, mcpInstallable: true },
+  { id: "antigravity", name: "Antigravity", hooksSupported: true, onboardable: true, mcpInstallable: true },
   { id: "continue", name: "Continue", hooksSupported: false, onboardable: true, mcpInstallable: true },
   { id: "aider", name: "Aider", hooksSupported: false, onboardable: true, mcpInstallable: false },
   { id: "hermes", name: "Hermes", hooksSupported: true, onboardable: false, mcpInstallable: true },
+  { id: "vscode", name: "VS Code (Copilot)", hooksSupported: false, onboardable: true, mcpInstallable: true },
+  { id: "zed", name: "Zed", hooksSupported: false, onboardable: true, mcpInstallable: true },
+  { id: "kilo-code", name: "Kilo Code", hooksSupported: false, onboardable: true, mcpInstallable: true },
+  { id: "roo-code", name: "Roo Code", hooksSupported: false, onboardable: true, mcpInstallable: false },
   { id: "generic", name: "Generic", hooksSupported: false, onboardable: true, mcpInstallable: false },
 ] as const satisfies readonly { id: string; name: string; hooksSupported: boolean; onboardable: boolean; mcpInstallable: boolean }[];
 

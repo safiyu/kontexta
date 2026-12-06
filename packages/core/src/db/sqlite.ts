@@ -34,9 +34,31 @@ interface RawDatabaseSync {
 }
 
 let cachedNodeSqlite: NodeSqliteModule | null = null;
+const SQLITE_WARN_FLAG = "__kontextaSqliteWarnFiltered";
+
+function suppressSqliteExperimentalWarning(): void {
+  const g = globalThis as Record<string, unknown>;
+  if (g[SQLITE_WARN_FLAG]) return;
+  g[SQLITE_WARN_FLAG] = true;
+  const origEmitWarning = process.emitWarning.bind(process) as (...args: any[]) => void;
+  (process as any).emitWarning = (warning: any, ...args: any[]) => {
+    const msg = typeof warning === "string" ? warning : warning?.message ?? "";
+    const type =
+      typeof args[0] === "string"
+        ? args[0]
+        : typeof args[0] === "object" && args[0] !== null
+          ? args[0].type
+          : warning?.name;
+    if (type === "ExperimentalWarning" && /SQLite is an experimental feature/i.test(String(msg))) {
+      return;
+    }
+    return origEmitWarning(warning, ...args);
+  };
+}
 
 function loadNodeSqlite(): NodeSqliteModule {
   if (cachedNodeSqlite) return cachedNodeSqlite;
+  suppressSqliteExperimentalWarning();
   try {
     cachedNodeSqlite = require("node:sqlite") as NodeSqliteModule;
     return cachedNodeSqlite;
@@ -84,12 +106,22 @@ function normalizeValue(val: unknown): unknown {
 
 function normalizeRow<T = any>(row: T): T {
   if (row && typeof row === "object") {
-    if (Object.getPrototypeOf(row) === null) {
-      Object.setPrototypeOf(row, Object.prototype);
-    }
     const rec = row as Record<string, unknown>;
-    for (const key of Object.keys(rec)) {
-      rec[key] = normalizeValue(rec[key]);
+    if (Object.getPrototypeOf(row) === null) {
+      // Allocate a standard plain object rather than mutating prototype via Object.setPrototypeOf
+      // so V8 keeps fast hidden-class property access across result rows.
+      const out: Record<string, unknown> = {};
+      const keys = Object.keys(rec);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        out[k] = normalizeValue(rec[k]);
+      }
+      return out as unknown as T;
+    }
+    const keys = Object.keys(rec);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      rec[k] = normalizeValue(rec[k]);
     }
   }
   return row;
@@ -150,10 +182,10 @@ export class SqliteStatement<BindParameters extends unknown[] | Record<string, u
   all(...params: any[]): Result[] {
     try {
       const rows = this.raw.all(...normalizeArgs(params));
-      for (let i = 0; i < rows.length; i++) {
-        normalizeRow(rows[i]);
-      }
-      return rows;
+    for (let i = 0; i < rows.length; i++) {
+      rows[i] = normalizeRow(rows[i]);
+    }
+    return rows;
     } catch (err) {
       remapSqliteError(err);
     }
@@ -184,12 +216,16 @@ export interface SqliteTransaction<F extends (...args: any[]) => any> {
  * `better-sqlite3`-compatible wrapper backed by Node's built-in `node:sqlite`
  * (`DatabaseSync`), requiring zero native C++ compilation or external binaries.
  */
+const STMT_CACHE_MAX = 256;
+const SCHEMA_CHANGE_RE = /^\s*(?:ALTER|CREATE|DROP|ATTACH|DETACH|VACUUM|REINDEX|PRAGMA)\b/i;
+
 export class SqliteDatabase {
   private readonly raw: RawDatabaseSync;
   readonly name: string;
   private _closed = false;
   private _txnDepth = 0;
   private _spCounter = 0;
+  private readonly _stmtCache = new Map<string, SqliteStatement<any, any>>();
 
   constructor(filename: string, options: SqliteOpenOptions = {}) {
     const { DatabaseSync } = loadNodeSqlite();
@@ -228,7 +264,26 @@ export class SqliteDatabase {
     sql: string,
   ): SqliteStatement<BindParameters, Result> {
     try {
-      return new SqliteStatement<BindParameters, Result>(this.raw.prepare(sql));
+      const skipCache = SCHEMA_CHANGE_RE.test(sql);
+      if (skipCache) {
+        if (/^\s*(?:ALTER|CREATE|DROP|ATTACH|DETACH|VACUUM|REINDEX)\b/i.test(sql)) {
+          this._stmtCache.clear();
+        }
+        return new SqliteStatement<BindParameters, Result>(this.raw.prepare(sql));
+      }
+      const cached = this._stmtCache.get(sql);
+      if (cached) {
+        this._stmtCache.delete(sql);
+        this._stmtCache.set(sql, cached);
+        return cached as SqliteStatement<BindParameters, Result>;
+      }
+      const stmt = new SqliteStatement<BindParameters, Result>(this.raw.prepare(sql));
+      if (this._stmtCache.size >= STMT_CACHE_MAX) {
+        const oldest = this._stmtCache.keys().next().value;
+        if (oldest !== undefined) this._stmtCache.delete(oldest);
+      }
+      this._stmtCache.set(sql, stmt);
+      return stmt;
     } catch (err) {
       remapSqliteError(err);
     }
@@ -236,6 +291,7 @@ export class SqliteDatabase {
 
   exec(sql: string): this {
     try {
+      this._stmtCache.clear();
       this.raw.exec(sql);
       return this;
     } catch (err) {
@@ -309,6 +365,7 @@ export class SqliteDatabase {
   close(): void {
     if (this._closed) return;
     this._closed = true;
+    this._stmtCache.clear();
     try {
       if (this.raw.isOpen) {
         this.raw.close();

@@ -12,9 +12,26 @@ describe("MCP registry state", () => {
   afterEach(() => { closeDatabase(); rmSync(dir, { recursive: true, force: true }); });
   const row = (id: string) => listAgents().find((r) => r.id === id)!;
 
-  it("flags exactly the Phase 1 agents as MCP-installable", () => {
+  it("flags exactly the supported agents as MCP-installable", () => {
     const ids = AGENTS.filter((a) => a.mcpInstallable).map((a) => a.id).sort();
-    expect(ids).toEqual(["claude-code", "claude-desktop", "cline", "codex", "continue", "copilot", "cursor", "gemini", "hermes"]);
+    expect(ids).toEqual([
+      "antigravity",
+      "claude-code",
+      "claude-desktop",
+      "cline",
+      "codex",
+      "continue",
+      "copilot",
+      "cursor",
+      "gemini",
+      "hermes",
+      "kilo-code",
+      "kiro",
+      "opencode",
+      "vscode",
+      "windsurf",
+      "zed",
+    ]);
     expect(row("cursor").mcp_supported).toBe(true);
     expect(row("aider").mcp_supported).toBe(false);
     expect(row("cursor").mcp_installed).toBe(false);

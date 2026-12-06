@@ -27,10 +27,14 @@ export function useUnresolvedConflicts(): number {
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       void fetchUnresolved();
-    }, 15_000);
+    }, 60_000);
 
     const handleChanged = () => {
       void fetchUnresolved();
+    };
+    const handleBadges = (e: Event) => {
+      const n = (e as CustomEvent<{ unresolved_conflicts?: number }>).detail?.unresolved_conflicts;
+      if (!cancelled && typeof n === "number") setUnresolvedCount(n);
     };
     const handleVisibility = () => {
       if (typeof document !== "undefined" && !document.hidden) {
@@ -39,6 +43,7 @@ export function useUnresolvedConflicts(): number {
     };
 
     window.addEventListener("kontexta:conflicts-changed", handleChanged);
+    window.addEventListener("kontexta:badges", handleBadges);
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", handleVisibility);
     }
@@ -47,6 +52,7 @@ export function useUnresolvedConflicts(): number {
       cancelled = true;
       clearInterval(interval);
       window.removeEventListener("kontexta:conflicts-changed", handleChanged);
+      window.removeEventListener("kontexta:badges", handleBadges);
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", handleVisibility);
       }
