@@ -741,8 +741,14 @@ export function listFiles(opts: ListFilesOptions): FileRecord[] {
   let sql =
     filters?.include_content === false
       ? `SELECT id, path, title, project_id, storage_type, content_class, source_path, content_hash, gid, created_at, updated_at,
-                CASE WHEN content IS NOT NULL THEN LENGTH(CAST(content AS BLOB)) ELSE NULL END AS content_bytes,
-                CASE WHEN content IS NOT NULL THEN LENGTH(content) ELSE NULL END AS content_chars
+                CASE
+                  WHEN content IS NOT NULL THEN LENGTH(CAST(content AS BLOB))
+                  ELSE (SELECT LENGTH(CAST(content AS BLOB)) FROM fts_index WHERE rowid = files.id)
+                END AS content_bytes,
+                CASE
+                  WHEN content IS NOT NULL THEN LENGTH(content)
+                  ELSE (SELECT LENGTH(content) FROM fts_index WHERE rowid = files.id)
+                END AS content_chars
          FROM files WHERE 1=1`
       : "SELECT * FROM files WHERE 1=1";
   const params: any[] = [];

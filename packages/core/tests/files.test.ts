@@ -448,6 +448,22 @@ describe("File Operations", () => {
     expect(lightRow.content_chars).toBe(Array.from(body).length);
     expect(lightRow.title).toBe("Metadata Only Entry");
   });
+
+  test("include_content=false derives content_bytes/content_chars for reference files from fts_index without disk reads", () => {
+    const db = getDatabase();
+    const body = "# Architecture Spec\n\nIndexed reference body — café.";
+    const res = db
+      .prepare("INSERT INTO files (path, title, project_id, storage_type, content_hash, content) VALUES (?, ?, NULL, 'reference', 'h1', NULL)")
+      .run("/nonexistent/spec.md", "Architecture Spec");
+    const fileId = Number(res.lastInsertRowid);
+    db.prepare("INSERT INTO fts_index (rowid, title, content) VALUES (?, ?, ?)").run(fileId, "Architecture Spec", body);
+
+    const light = listFiles({ dataDir: testDir, filters: { include_content: false } });
+    const refRow = light.find((f) => f.id === fileId)!;
+    expect(refRow.content).toBeUndefined();
+    expect(refRow.content_bytes).toBe(Buffer.byteLength(body, "utf-8"));
+    expect(refRow.content_chars).toBe(Array.from(body).length);
+  });
 });
 
 describe("Path Safety (assertPathInside)", () => {

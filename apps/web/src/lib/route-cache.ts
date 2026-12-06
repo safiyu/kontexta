@@ -96,6 +96,7 @@ export function getActionsFingerprint(db: Db): string {
 export const graphCache = new TtlCache<unknown>(20_000, 32);
 export const hygieneCache = new TtlCache<unknown>(15_000, 24);
 export const actionsCache = new TtlCache<unknown>(15_000, 32);
+export const welcomeStatsCache = new TtlCache<unknown>(15_000, 8);
 
 export function invalidateHygieneCache(): void {
   hygieneCache.clear();
@@ -103,4 +104,8 @@ export function invalidateHygieneCache(): void {
 
 export function invalidateActionsCache(): void {
   actionsCache.clear();
+}
+
+export function invalidateWelcomeStatsCache(): void {
+  welcomeStatsCache.clear();
 }

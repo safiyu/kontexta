@@ -201,48 +201,23 @@ export function hasAnyEmbeddings(modelId?: string): boolean {
 export function getEmbeddingStats(modelId: string = EMBEDDING_MODEL_ID): EmbeddingStats {
   const db = getDatabase();
   const totalFiles = (db.prepare("SELECT COUNT(*) AS n FROM files").get() as { n: number }).n;
-  const chunkedFiles = (
-    db.prepare("SELECT COUNT(DISTINCT file_id) AS n FROM file_chunks").get() as { n: number }
-  ).n;
-  const totalChunks = (
-    db.prepare("SELECT COUNT(*) AS n FROM file_chunks").get() as { n: number }
-  ).n;
-  const embeddedChunks = (
-    db
-      .prepare(
-        "SELECT COUNT(*) AS n FROM file_chunks WHERE embedding IS NOT NULL AND (embedding_model IS NULL OR embedding_model = ?)"
-      )
-      .get(modelId) as { n: number }
-  ).n;
+  const chunkAgg = db
+    .prepare(
+      `SELECT
+         COUNT(DISTINCT file_id) AS chunked_files,
+         COUNT(*) AS total_chunks,
+         COALESCE(SUM(CASE WHEN embedding IS NOT NULL AND (embedding_model IS NULL OR embedding_model = ?) THEN 1 ELSE 0 END), 0) AS embedded_chunks
+       FROM file_chunks`
+    )
+    .get(modelId) as { chunked_files: number; total_chunks: number; embedded_chunks: number };
 
   return {
     total_files: totalFiles,
-    chunked_files: chunkedFiles,
-    total_chunks: totalChunks,
-    embedded_chunks: embeddedChunks,
+    chunked_files: Number(chunkAgg?.chunked_files ?? 0),
+    total_chunks: Number(chunkAgg?.total_chunks ?? 0),
+    embedded_chunks: Number(chunkAgg?.embedded_chunks ?? 0),
     model_id: modelId,
   };
-}
-
-function loadFileBodyForChunking(
-  fileId: number,
-  inlineContent: string | null,
-  path: string
-): string | null {
-  if (typeof inlineContent === "string") return inlineContent;
-  const db = getDatabase();
-  const ftsRow = db
-    .prepare("SELECT content FROM fts_index WHERE rowid = ?")
-    .get(fileId) as { content: string | null } | undefined;
-  if (typeof ftsRow?.content === "string") return ftsRow.content;
-  if (path && existsSync(path)) {
-    try {
-      return readFileSync(path, "utf8");
-    } catch {
-      return null;
-    }
-  }
-  return null;
 }
 
 /**
@@ -261,14 +236,15 @@ export async function ensureChunksAndEmbeddings(
 
   // Step A: chunk any files missing from file_chunks
   let unchunkedSql = `
-    SELECT f.id, f.title, f.path, f.content
+    SELECT f.id, f.title, f.path, COALESCE(f.content, fts.content) AS body
     FROM files f
+    LEFT JOIN fts_index fts ON fts.rowid = f.id
     WHERE NOT EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
   `;
   const unchunkedParams: any[] = [];
   if (opts.fileIds && opts.fileIds.length > 0) {
-    unchunkedSql += ` AND f.id IN (${opts.fileIds.map(() => "?").join(",")})`;
-    unchunkedParams.push(...opts.fileIds);
+    unchunkedSql += " AND f.id IN (SELECT value FROM json_each(?))";
+    unchunkedParams.push(JSON.stringify(opts.fileIds));
   }
   unchunkedSql += " ORDER BY f.updated_at DESC, f.id DESC";
 
@@ -276,15 +252,36 @@ export async function ensureChunksAndEmbeddings(
     id: number;
     title: string;
     path: string;
-    content: string | null;
+    body: string | null;
   }>;
 
+  const CHUNK_TXN_BATCH = 100;
   let chunkedFiles = 0;
-  for (const f of unchunked) {
-    const body = loadFileBodyForChunking(f.id, f.content, f.path);
-    if (body === null) continue;
-    syncFileChunks(f.id, f.title, body);
-    chunkedFiles++;
+  for (let start = 0; start < unchunked.length; start += CHUNK_TXN_BATCH) {
+    const slice = unchunked.slice(start, start + CHUNK_TXN_BATCH);
+    const resolved: Array<{ id: number; title: string; body: string }> = [];
+    for (const f of slice) {
+      let body = f.body;
+      if (typeof body !== "string") {
+        if (f.path && existsSync(f.path)) {
+          try {
+            body = readFileSync(f.path, "utf8");
+          } catch {
+            body = null;
+          }
+        }
+      }
+      if (typeof body === "string") {
+        resolved.push({ id: f.id, title: f.title, body });
+      }
+    }
+    if (resolved.length === 0) continue;
+    db.transaction(() => {
+      for (const item of resolved) {
+        syncFileChunks(item.id, item.title, item.body, { db });
+      }
+    })();
+    chunkedFiles += resolved.length;
   }
 
   // Step B: embed chunks missing vectors or embedded by a different model
@@ -296,8 +293,8 @@ export async function ensureChunksAndEmbeddings(
   `;
   const pendingParams: any[] = [modelId];
   if (opts.fileIds && opts.fileIds.length > 0) {
-    pendingSql += ` AND c.file_id IN (${opts.fileIds.map(() => "?").join(",")})`;
-    pendingParams.push(...opts.fileIds);
+    pendingSql += " AND c.file_id IN (SELECT value FROM json_each(?))";
+    pendingParams.push(JSON.stringify(opts.fileIds));
   }
   pendingSql += " ORDER BY f.updated_at DESC, c.chunk_index ASC LIMIT ?";
   pendingParams.push(maxEmbed);

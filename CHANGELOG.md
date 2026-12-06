@@ -1,5 +1,15 @@
 # Changelog
 
+## 8.2.3 (2026-12-06)
+
+### Changed
+
+- **Constant SQLite statements via `json_each(?)` (`kxta-core`, `apps/web`).** Replaced dynamic `IN (?, ?, ...)` placeholder lists in `getTagsForFiles`, `GET /api/files` favorites lookup, and `ensureChunksAndEmbeddings` (`fileIds` filter) with `IN (SELECT value FROM json_each(?))` so statement-cache hit rates stay near 100% and large vaults never hit SQLite's bind-parameter limit.
+- **Zero-syscall byte/token estimation for project files (`listFiles`).** Added conditional scalar subqueries against `fts_index` when `files.content IS NULL` under `include_content: false`, eliminating per-file `statSync`/`openSync`/`readSync` fallbacks in `GET /api/files` for indexed project files while preserving zero FTS lookups for inline Knowledge Base files.
+- **Batched vector chunk backfill & single-pass `getEmbeddingStats`.** Collapsed `getEmbeddingStats` from three `file_chunks` table scans into a single conditional aggregate and updated `ensureChunksAndEmbeddings` Step A to `LEFT JOIN fts_index` with 100-file batched transactions.
+- **KB actions parser cache & `/api/welcome` stats caching.** Added a bounded LRU `(file_id, content_hash)` cache for local KB files in `packages/core/src/actions/index.ts` (preserving live disk reads for project reference files), fingerprint-cached SQLite aggregates in `GET /api/welcome` via `welcomeStatsCache` (keeping live WAL `db_size_bytes`), and memoized calendar `entityName` lookups per request.
+- **MCP `files_describe` & `files_regex_search` optimizations (`apps/mcp`).** Reused `COALESCE(files.content, fts_index.content)` in `files_describe` backlinks probing and added a lookaround-guarded multiline whole-file pre-test before `content.split("\n")` in `files_regex_search`.
+
 ## 8.2.1 (2026-12-06)
 
 ### Fixed

@@ -990,7 +990,7 @@ server.tool(
           const ftsQuery = `"${escFts} md" OR ${escFts}`;
           const candidates = db
             .prepare(
-              `SELECT files.id, files.title, files.path, files.content
+              `SELECT files.id, files.title, files.path, COALESCE(files.content, fts_index.content) AS content
                FROM fts_index
                JOIN files ON files.id = fts_index.rowid
                WHERE fts_index MATCH ? AND files.id != ?
@@ -1104,6 +1104,9 @@ server.tool(
 
       const fileCap = max_files ?? 500;
       const perFileCap = max_matches_per_file ?? 10;
+      const preFilterRe = !pattern.includes("(?")
+        ? compileSafeRegExp(pattern, case_insensitive ? "im" : "m")
+        : null;
       const db = getDatabase();
 
       const whereParts: string[] = [];
@@ -1133,6 +1136,7 @@ server.tool(
         } else {
           try { content = readFileSync(r.path, "utf8"); } catch { continue; }
         }
+        if (preFilterRe && !preFilterRe.test(content)) continue;
         const lines = content.split("\n");
         const fileHits: { line: number; text: string }[] = [];
         for (let i = 0; i < lines.length; i++) {

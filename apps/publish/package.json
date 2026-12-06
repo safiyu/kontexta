@@ -1,6 +1,6 @@
 {
   "name": "kxta-publish",
-  "version": "8.2.1",
+  "version": "8.2.3",
   "private": true,
   "type": "module",
   "bin": {

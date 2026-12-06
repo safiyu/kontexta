@@ -6,7 +6,14 @@ import { createDatabase, closeDatabase } from "../../src/db/index.js";
 import { createFile } from "../../src/files/index.js";
 import { bundleSearch } from "../../src/bundle/index.js";
 import { hybridSearch } from "../../src/retrieval/hybrid.js";
-import { decodeVector, encodeVector, getCachedVectorSlab, invalidateVectorSlabCache } from "../../src/retrieval/vectors.js";
+import {
+  decodeVector,
+  encodeVector,
+  ensureChunksAndEmbeddings,
+  getCachedVectorSlab,
+  getEmbeddingStats,
+  invalidateVectorSlabCache,
+} from "../../src/retrieval/vectors.js";
 import type { EmbedFn } from "../../src/inference/embeddings.js";
 
 // Deterministic keyword-concept embedder: maps distinct synonyms to orthogonal axes
@@ -252,5 +259,36 @@ describe("retrieval/hybrid", () => {
     expect(slab3!.count).toBeGreaterThan(slab1!.count);
 
     invalidateVectorSlabCache();
+  });
+
+  it("getEmbeddingStats and batched ensureChunksAndEmbeddings handle multi-file backfill accurately", async () => {
+    const f1 = await createFile({
+      title: "Backfill One",
+      content: "## A\nPostgres connection pooling tuning guide.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+    const f2 = await createFile({
+      title: "Backfill Two",
+      content: "## B\nOAuth token rotation runbook.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    const db = (await import("../../src/db/index.js")).getDatabase();
+    db.prepare("DELETE FROM file_chunks").run();
+    expect(getEmbeddingStats()).toMatchObject({ total_files: 2, chunked_files: 0, total_chunks: 0, embedded_chunks: 0 });
+
+    const res = await ensureChunksAndEmbeddings({ fileIds: [f1.id, f2.id], embedFn: fakeEmbed });
+    expect(res.model_available).toBe(true);
+    expect(res.chunked_files).toBe(2);
+    expect(res.embedded_chunks).toBeGreaterThanOrEqual(2);
+
+    const stats = getEmbeddingStats();
+    expect(stats.total_files).toBe(2);
+    expect(stats.chunked_files).toBe(2);
+    expect(stats.total_chunks).toBe(stats.embedded_chunks);
   });
 });

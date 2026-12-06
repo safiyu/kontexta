@@ -89,10 +89,9 @@ export async function GET(req: NextRequest) {
   const db = getDatabase();
   const favSet = new Set<number>();
   if (ids.length > 0) {
-    const placeholders = ids.map(() => "?").join(",");
     const favRows = db
-      .prepare(`SELECT file_id FROM favorites WHERE file_id IN (${placeholders})`)
-      .all(...ids) as { file_id: number }[];
+      .prepare("SELECT file_id FROM favorites WHERE file_id IN (SELECT value FROM json_each(?))")
+      .all(JSON.stringify(ids)) as { file_id: number }[];
     for (const r of favRows) favSet.add(r.file_id);
   }
 

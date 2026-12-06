@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,6 +8,7 @@ import {
   createDatabase,
   createFile,
   dismissHarvestedAction,
+  discoverFiles,
   getOpenActionsCount,
   harvestActions,
   listActionDismissals,
@@ -16,7 +17,9 @@ import {
   registerProject,
   resolveHarvestedAction,
   undismissHarvestedAction,
+  updateFile,
   addTags,
+  clearParsedActionsCache,
 } from "../src/index.js";
 
 describe("parseMarkdownActions", () => {
@@ -244,5 +247,37 @@ describe("harvestActions, resolveHarvestedAction, and dismissals", () => {
 
     expect(undismissHarvestedAction(remainingProj.item_key)).toBe(true);
     expect(harvestActions({ project_id: project.id }).items).toHaveLength(1);
+  });
+
+  it("refreshes local KB cache on content_hash change and always reflects live disk edits on project reference files", async () => {
+    clearParsedActionsCache();
+    const kb = await createFile({
+      title: "KB Action Cache",
+      content: "- [ ] First local task",
+      destination: "knowledge",
+      kind: "note",
+      folder: "knowledge/notes",
+      dataDir: testDir,
+    });
+    expect(harvestActions({ project_id: null }).items.map((i) => i.text)).toContain("First local task");
+
+    await updateFile(kb.id, "- [ ] Updated local task", testDir);
+    const afterKbEdit = harvestActions({ project_id: null }).items.map((i) => i.text);
+    expect(afterKbEdit).toContain("Updated local task");
+    expect(afterKbEdit).not.toContain("First local task");
+
+    const projDir = join(testDir, "proj-live");
+    mkdirSync(projDir, { recursive: true });
+    const projMd = join(projDir, "tasks.md");
+    writeFileSync(projMd, "- [ ] Disk task v1\n");
+    const project = registerProject("proj-live", projDir, "Live disk test");
+    discoverFiles(project.id, testDir);
+
+    expect(harvestActions({ project_id: project.id }).items.map((i) => i.text)).toEqual(["Disk task v1"]);
+
+    // Modify directly on disk without re-indexing: reference files must bypass any hash cache.
+    writeFileSync(projMd, "- [x] Disk task v1\n- [ ] Disk task v2\n");
+    const afterDiskEdit = harvestActions({ project_id: project.id });
+    expect(afterDiskEdit.items.filter((i) => i.status === "open").map((i) => i.text)).toEqual(["Disk task v2"]);
   });
 });
