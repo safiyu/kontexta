@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { createRequire } from "node:module";
+import { networkInterfaces } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -69,7 +70,35 @@ const pdfkitDataGlob =
 const dejavuTtfGlob =
   "./" + relative(configDir, dejavuTtfDir).split(sep).join("/") + "/DejaVuSans*.ttf";
 
+function getLocalDevOrigins(): string[] {
+  const origins = new Set<string>(["127.0.0.1"]);
+  try {
+    const interfaces = networkInterfaces();
+    for (const entries of Object.values(interfaces)) {
+      if (!entries) continue;
+      for (const entry of entries) {
+        if (entry.family === "IPv4" && !entry.internal) {
+          origins.add(entry.address);
+        }
+      }
+    }
+  } catch {
+    // Ignore interface enumeration failures (e.g. restricted sandboxes).
+  }
+  const extra = process.env.KONTEXTA_ALLOWED_DEV_ORIGINS || "";
+  for (const item of extra.split(",")) {
+    const trimmed = item.trim();
+    if (trimmed) origins.add(trimmed);
+  }
+  return Array.from(origins);
+}
+
 const nextConfig: NextConfig = {
+  // Statically inline NEXT_PUBLIC_WS_TOKEN even when unset so client modules
+  // (e.g. use-websocket.ts) don't pull next/dist/build/polyfills/process.js.
+  env: {
+    NEXT_PUBLIC_WS_TOKEN: process.env.NEXT_PUBLIC_WS_TOKEN ?? "",
+  },
   output: "standalone",
   experimental: {
     optimizePackageImports: ["lucide-react", "@radix-ui/react-dialog", "@radix-ui/react-dropdown-menu", "sonner"],
@@ -99,12 +128,16 @@ const nextConfig: NextConfig = {
   //: failing the whole build with EPERM.
   outputFileTracingRoot: join(configDir, "..", ".."),
   serverExternalPackages: NATIVE_SERVER_ONLY,
-  // Cloud Workstations / proxied dev environments serve the page from a
-  // hostname different from `localhost`. Next 15 logs a "Cross origin
-  // request detected" warning and will block it in a future major. Wildcard
-  // matches any port-prefixed workstation hostname; add your own here if
-  // you proxy through a different domain.
-  allowedDevOrigins: ["*.cloudworkstations.dev", "*.cluster-*.cloudworkstations.dev"],
+  // Cloud Workstations / LAN / proxied dev environments serve the page from a
+  // hostname or IP different from `localhost`. Next 15 blocks cross-origin
+  // `/_next/*` and `/__nextjs*` requests with 403 when `allowedDevOrigins`
+  // is set unless the origin host is listed. Include host loopback/LAN IPv4
+  // addresses plus any comma-separated entries in KONTEXTA_ALLOWED_DEV_ORIGINS.
+  allowedDevOrigins: [
+    "*.cloudworkstations.dev",
+    "*.cluster-*.cloudworkstations.dev",
+    ...getLocalDevOrigins(),
+  ],
   // Every pattern below escapes the project dir (../..): on Windows,
   // Next's classic-glob trace collection walks such patterns through the
   // user profile and dies on protected junctions ("Application Data")

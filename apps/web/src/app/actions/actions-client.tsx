@@ -13,19 +13,23 @@ import {
   Copy,
   ExternalLink,
   EyeOff,
+  FileText,
   HelpCircle,
+  Info,
   ListChecks,
   MessageSquarePlus,
   RotateCcw,
   RotateCw,
   Search,
   User,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { CalendarEntity, HarvestActionsResult, HarvestedItem } from "kxta-core";
 import { AppRail } from "@/components/layout/app-rail";
 import { Dialog } from "@/components/ui/dialog";
 
+type StatusTab = "open" | "attention" | "done" | "dismissed";
 type GroupBy = "file" | "project" | "owner" | "due";
 type KindFilter = "all" | "action" | "question";
 
@@ -38,6 +42,13 @@ interface PromoteModalState {
   entityId: string;
   notes: string;
 }
+
+const EXAMPLE_MARKDOWN = `## Project Next Steps
+- [ ] Draft rollout plan @alex due:2026-12-20 P1
+TODO: Confirm API rate limits before launch
+
+## Open Questions
+QUESTION: Should webhooks retry on 429 responses?`;
 
 function buildDigestMarkdown(
   groups: Array<{ label: string; items: HarvestedItem[] }>,
@@ -71,12 +82,11 @@ export function ActionsClient() {
   const [data, setData] = useState<HarvestActionsResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [showGuide, setShowGuide] = useState(false);
 
   // Query & filter state
   const [includeJournal, setIncludeJournal] = useState(false);
-  const [includeDone, setIncludeDone] = useState(false);
-  const [includeDismissed, setIncludeDismissed] = useState(false);
-  const [onlyOverdueOrStale, setOnlyOverdueOrStale] = useState(false);
+  const [statusTab, setStatusTab] = useState<StatusTab>("open");
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [projectFilter, setProjectFilter] = useState<string>("all");
   const [ownerFilter, setOwnerFilter] = useState<string>("all");
@@ -84,7 +94,7 @@ export function ActionsClient() {
   const [searchQuery, setSearchQuery] = useState("");
   const [groupBy, setGroupBy] = useState<GroupBy>("file");
 
-  // Inline answer editor state
+  // Inline answer / resolution editor state
   const [answeringKey, setAnsweringKey] = useState<string | null>(null);
   const [answerText, setAnswerText] = useState("");
 
@@ -116,7 +126,7 @@ export function ActionsClient() {
       }
     } catch (e: any) {
       if (e?.name === "AbortError" || controller.signal.aborted) return;
-      toast.error(`Failed to load harvested actions: ${e?.message ?? "Error"}`);
+      toast.error(`Failed to load actions: ${e?.message ?? "Error"}`);
     } finally {
       if (abortRef.current === controller && !controller.signal.aborted) {
         setLoading(false);
@@ -160,7 +170,7 @@ export function ActionsClient() {
       });
       const json = await res.json().catch(() => ({}));
       if (res.status === 409) {
-        toast.error("Source file changed — refreshing actions list");
+        toast.error("Source note changed — refreshing actions list");
         await fetchActions(true);
         return;
       }
@@ -171,15 +181,15 @@ export function ActionsClient() {
       if (operation === "answer") {
         setAnsweringKey(null);
         setAnswerText("");
-        toast.success("Resolution saved to source file");
+        toast.success("Saved resolution directly to source note");
       } else if (operation === "complete") {
-        toast.success("Marked done in source file");
+        toast.success("Marked done in source note");
       } else if (operation === "reopen") {
-        toast.success("Reopened in source file");
+        toast.success("Reopened in source note");
       } else if (operation === "dismiss") {
-        toast.success("Dismissed from open queue");
+        toast.success("Hidden from Actions (source note untouched)");
       } else {
-        toast.success("Restored to open queue");
+        toast.success("Restored to Open list");
       }
 
       notifyActionsChanged();
@@ -257,15 +267,33 @@ export function ActionsClient() {
     }
   };
 
-  const filteredItems = useMemo(() => {
+  const clearFilters = () => {
+    setSearchQuery("");
+    setKindFilter("all");
+    setProjectFilter("all");
+    setOwnerFilter("all");
+    setTagFilter("all");
+  };
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    kindFilter !== "all" ||
+    projectFilter !== "all" ||
+    ownerFilter !== "all" ||
+    tagFilter !== "all";
+
+  // Items matching the current status tab and non-kind filters (used for live All/Tasks/Questions counts).
+  const statusScopedItems = useMemo(() => {
     if (!data) return [];
     const q = searchQuery.trim().toLowerCase();
     return data.items.filter((item) => {
-      if (item.status === "done" && !includeDone) return false;
-      if (item.status === "dismissed" && !includeDismissed) return false;
-      if (!includeDone && !includeDismissed && item.status !== "open") return false;
-      if (onlyOverdueOrStale && !(item.is_overdue || item.is_stale)) return false;
-      if (kindFilter !== "all" && item.kind !== kindFilter) return false;
+      if (statusTab === "open" && item.status !== "open") return false;
+      if (statusTab === "attention" && !(item.status === "open" && (item.is_overdue || item.is_stale))) {
+        return false;
+      }
+      if (statusTab === "done" && item.status !== "done") return false;
+      if (statusTab === "dismissed" && item.status !== "dismissed") return false;
+
       if (projectFilter === "kb" && item.project_id !== null) return false;
       if (
         projectFilter !== "all" &&
@@ -292,17 +320,22 @@ export function ActionsClient() {
       }
       return true;
     });
-  }, [
-    data,
-    includeDone,
-    includeDismissed,
-    onlyOverdueOrStale,
-    kindFilter,
-    projectFilter,
-    ownerFilter,
-    tagFilter,
-    searchQuery,
-  ]);
+  }, [data, statusTab, projectFilter, ownerFilter, tagFilter, searchQuery]);
+
+  const kindCounts = useMemo(() => {
+    let action = 0;
+    let question = 0;
+    for (const item of statusScopedItems) {
+      if (item.kind === "question") question++;
+      else action++;
+    }
+    return { all: statusScopedItems.length, action, question };
+  }, [statusScopedItems]);
+
+  const filteredItems = useMemo(() => {
+    if (kindFilter === "all") return statusScopedItems;
+    return statusScopedItems.filter((item) => item.kind === kindFilter);
+  }, [statusScopedItems, kindFilter]);
 
   const groupedItems = useMemo(() => {
     const map = new Map<string, { key: string; label: string; sub?: string; fileId?: number; items: HarvestedItem[] }>();
@@ -342,14 +375,56 @@ export function ActionsClient() {
     }
     try {
       await navigator.clipboard.writeText(buildDigestMarkdown(groupedItems));
-      toast.success(`Copied digest (${filteredItems.length} item${filteredItems.length === 1 ? "" : "s"})`);
+      toast.success(`Copied ${filteredItems.length} item${filteredItems.length === 1 ? "" : "s"} as Markdown`);
     } catch {
       toast.error("Failed to copy to clipboard");
     }
   };
 
+  const handleCopyExample = async () => {
+    try {
+      await navigator.clipboard.writeText(EXAMPLE_MARKDOWN);
+      toast.success("Copied Markdown example");
+    } catch {
+      toast.error("Failed to copy example");
+    }
+  };
+
   const summary = data?.summary;
-  const staleOrOverdueCount = summary?.attention_total ?? 0;
+  const attentionCount = summary?.attention_total ?? 0;
+  const vaultHasZeroItems =
+    summary !== undefined &&
+    summary.open_total === 0 &&
+    summary.done_total === 0 &&
+    summary.dismissed_total === 0;
+
+  const showProjectFilter = (data?.facets.projects.length ?? 0) > 1 || projectFilter !== "all";
+  const showOwnerFilter = (data?.facets.owners.length ?? 0) > 0 || ownerFilter !== "all";
+  const showTagFilter = (data?.facets.tags.length ?? 0) > 0 || tagFilter !== "all";
+
+  const statusTabs: Array<{
+    id: StatusTab;
+    label: string;
+    count: number;
+    title?: string;
+    danger?: boolean;
+  }> = [
+    { id: "open", label: "Open", count: summary?.open_total ?? 0, title: "Active tasks and unanswered questions" },
+    {
+      id: "attention",
+      label: "Needs Attention",
+      count: attentionCount,
+      title: "Overdue or untouched for 14+ days",
+      danger: attentionCount > 0,
+    },
+    { id: "done", label: "Completed", count: summary?.done_total ?? 0, title: "Checked off or resolved in notes" },
+    {
+      id: "dismissed",
+      label: "Hidden",
+      count: summary?.dismissed_total ?? 0,
+      title: "Hidden from Actions without editing source notes",
+    },
+  ];
 
   return (
     <div className="h-screen overflow-hidden flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]">
@@ -365,15 +440,34 @@ export function ActionsClient() {
           </button>
           <div className="flex items-center gap-2 font-bold text-sm tracking-wide">
             <ListChecks className="w-4 h-4 text-[var(--accent)]" aria-hidden />
-            <span>Actions &amp; Open Questions</span>
+            <span>Actions</span>
           </div>
+          {summary && (
+            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono bg-[var(--bg-primary)] border border-[var(--border)] text-[var(--text-secondary)]">
+              {summary.total_scanned_files} note{summary.total_scanned_files === 1 ? "" : "s"} scanned
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => setShowGuide((v) => !v)}
+            aria-expanded={showGuide}
+            className={`btn btn-sm text-xs inline-flex items-center gap-1 ${
+              showGuide
+                ? "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "btn-outline"
+            }`}
+          >
+            <Info className="w-3.5 h-3.5" aria-hidden />
+            How it works
+          </button>
+          <button
+            type="button"
             onClick={() => setIncludeJournal((v) => !v)}
             aria-pressed={includeJournal}
+            title="Also scan daily journal notes"
             className={`btn btn-sm text-xs inline-flex items-center gap-1 ${
               includeJournal
                 ? "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--accent)]"
@@ -381,52 +475,26 @@ export function ActionsClient() {
             }`}
           >
             <CalendarDays className="w-3.5 h-3.5" aria-hidden />
-            Journal
-          </button>
-          <button
-            type="button"
-            onClick={() => setIncludeDone((v) => !v)}
-            aria-pressed={includeDone}
-            className={`btn btn-sm text-xs inline-flex items-center gap-1 ${
-              includeDone
-                ? "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                : "btn-outline"
-            }`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden />
-            Done{summary?.done_total ? ` (${summary.done_total})` : ""}
-          </button>
-          <button
-            type="button"
-            onClick={() => setIncludeDismissed((v) => !v)}
-            aria-pressed={includeDismissed}
-            className={`btn btn-sm text-xs inline-flex items-center gap-1 ${
-              includeDismissed
-                ? "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                : "btn-outline"
-            }`}
-          >
-            <EyeOff className="w-3.5 h-3.5" aria-hidden />
-            Dismissed{summary?.dismissed_total ? ` (${summary.dismissed_total})` : ""}
+            Include Journals
           </button>
           <button
             type="button"
             onClick={() => void handleCopyDigest()}
             className="btn btn-sm btn-outline text-xs inline-flex items-center gap-1"
-            title="Copy filtered items as Markdown digest"
+            title="Copy visible items as Markdown checklist"
           >
             <Copy className="w-3.5 h-3.5" aria-hidden />
-            Copy Digest
+            Copy List
           </button>
           <button
             type="button"
             onClick={() => void fetchActions(true)}
             disabled={loading}
             className="btn btn-sm btn-outline text-xs inline-flex items-center gap-1"
-            title="Rescan vault"
+            title="Rescan all notes for tasks and questions"
           >
             <RotateCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden />
-            Refresh
+            Rescan
           </button>
         </div>
       </header>
@@ -436,85 +504,90 @@ export function ActionsClient() {
 
         <div className="flex-1 overflow-y-auto">
           <main className="max-w-5xl w-full mx-auto p-6 space-y-5">
-            {/* Summary strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setKindFilter("action");
-                  setOnlyOverdueOrStale(false);
-                }}
-                className={`p-3.5 rounded-xl border text-left transition-all ${
-                  kindFilter === "action" && !onlyOverdueOrStale
-                    ? "border-[var(--accent)] ring-1 ring-[var(--accent)] bg-[var(--accent-soft)]"
-                    : "border-[var(--border)] bg-[var(--bg-secondary)]/60 hover:border-[var(--border-strong)]"
-                }`}
-              >
-                <div className="text-[11px] font-medium text-[var(--text-secondary)]">Open Actions</div>
-                <div className="text-xl font-bold mt-1 text-[var(--accent)]">
-                  {summary?.open_actions ?? 0}
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setKindFilter("question");
-                  setOnlyOverdueOrStale(false);
-                }}
-                className={`p-3.5 rounded-xl border text-left transition-all ${
-                  kindFilter === "question" && !onlyOverdueOrStale
-                    ? "border-[var(--accent)] ring-1 ring-[var(--accent)] bg-[var(--accent-soft)]"
-                    : "border-[var(--border)] bg-[var(--bg-secondary)]/60 hover:border-[var(--border-strong)]"
-                }`}
-              >
-                <div className="text-[11px] font-medium text-[var(--text-secondary)]">Open Questions</div>
-                <div className="text-xl font-bold mt-1 text-sky-500">
-                  {summary?.open_questions ?? 0}
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOnlyOverdueOrStale((v) => !v);
-                  setKindFilter("all");
-                }}
-                className={`p-3.5 rounded-xl border text-left transition-all ${
-                  onlyOverdueOrStale
-                    ? "border-[var(--danger)] ring-1 ring-[var(--danger)] bg-[var(--danger-soft)]"
-                    : "border-[var(--border)] bg-[var(--bg-secondary)]/60 hover:border-[var(--border-strong)]"
-                }`}
-              >
-                <div className="text-[11px] font-medium text-[var(--text-secondary)]">Overdue / Stale</div>
-                <div
-                  className={`text-xl font-bold mt-1 ${
-                    staleOrOverdueCount > 0 ? "text-[var(--danger)]" : "text-emerald-500"
-                  }`}
-                >
-                  {staleOrOverdueCount}
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIncludeDone((v) => !v)}
-                className={`p-3.5 rounded-xl border text-left transition-all ${
-                  includeDone
-                    ? "border-emerald-500/60 bg-emerald-500/10"
-                    : "border-[var(--border)] bg-[var(--bg-secondary)]/60 hover:border-[var(--border-strong)]"
-                }`}
-              >
-                <div className="text-[11px] font-medium text-[var(--text-secondary)]">
-                  Completed · {summary?.total_scanned_files ?? 0} files
-                </div>
-                <div className="text-xl font-bold mt-1 text-emerald-500">
-                  {summary?.done_total ?? 0}
-                </div>
-              </button>
+            {/* Plain-English intro */}
+            <div className="space-y-1">
+              <h1 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
+                Actions &amp; Open Questions
+              </h1>
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+                Collected automatically from Markdown checkboxes, <code className="font-mono text-[11px] px-1 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border)]">TODO:</code> markers, and open questions across your notes. Checking off or answering updates the source note directly.
+              </p>
             </div>
 
-            {/* Filter toolbar */}
+            {/* Collapsible syntax & action guide */}
+            {showGuide && (
+              <section
+                aria-label="How Actions works"
+                className="p-4 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-secondary)]/70 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs"
+              >
+                <div className="space-y-1.5">
+                  <div className="font-bold text-[var(--accent)]">Tasks detected</div>
+                  <ul className="space-y-1 text-[var(--text-secondary)] font-mono text-[11px]">
+                    <li>- [ ] Finish launch checklist</li>
+                    <li>TODO: Review migration SQL</li>
+                    <li>ACTION: Sync with API team</li>
+                    <li>FIXME: Handle expired token</li>
+                  </ul>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="font-bold text-sky-400">Questions detected</div>
+                  <ul className="space-y-1 text-[var(--text-secondary)] font-mono text-[11px]">
+                    <li>QUESTION: Keep legacy endpoint?</li>
+                    <li>OPEN QUESTION: Rollout window?</li>
+                    <li>TBD: Default retry limit</li>
+                    <li>## Open Questions + bullet lines</li>
+                  </ul>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="font-bold text-[var(--text-primary)]">Tags &amp; controls</div>
+                  <p className="text-[var(--text-secondary)] leading-relaxed">
+                    Add <code className="font-mono">@owner</code>, <code className="font-mono">due:YYYY-MM-DD</code>, or <code className="font-mono">P0</code>/<code className="font-mono">P1</code>/<code className="font-mono">P2</code> inline.
+                    <strong className="text-[var(--text-primary)]"> Check / Resolve</strong> edits the note, <strong className="text-[var(--text-primary)]">Hide</strong> removes noise without touching the note, and <strong className="text-[var(--text-primary)]">Schedule</strong> creates a Calendar event.
+                  </p>
+                </div>
+              </section>
+            )}
+
+            {/* Unified status tab bar */}
+            <div
+              role="tablist"
+              aria-label="Action status"
+              className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/50"
+            >
+              {statusTabs.map((tab) => {
+                const active = statusTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    title={tab.title}
+                    onClick={() => setStatusTab(tab.id)}
+                    className={`flex-1 min-w-[120px] px-3 py-2 rounded-lg text-xs font-semibold transition-all inline-flex items-center justify-center gap-2 ${
+                      active
+                        ? "bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm border border-[var(--border-strong)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-primary)]/40 border border-transparent"
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono ${
+                        tab.danger
+                          ? "bg-[var(--danger-soft)] text-[var(--danger)]"
+                          : active
+                            ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                            : "bg-[var(--bg-secondary)] text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Simplified filter toolbar with progressive disclosure */}
             <div className="flex flex-wrap items-center gap-2 p-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/40">
               <div className="relative flex-1 min-w-[200px]">
                 <Search
@@ -525,72 +598,42 @@ export function ActionsClient() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter tasks, questions, @owner, file, section..."
-                  className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                  placeholder="Search items, notes, @owner..."
+                  className="w-full h-8 pl-8 pr-8 text-xs rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden />
+                  </button>
+                )}
               </div>
 
               <div className="inline-flex rounded-lg border border-[var(--border)] overflow-hidden text-xs">
-                {(["all", "action", "question"] as KindFilter[]).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setKindFilter(k)}
-                    className={`px-2.5 h-8 font-medium transition-colors ${
-                      kindFilter === k
-                        ? "bg-[var(--accent)] text-white dark:text-[#090D16]"
-                        : "bg-[var(--bg-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {k === "all" ? "All" : k === "action" ? "Actions" : "Questions"}
-                  </button>
-                ))}
-              </div>
-
-              <select
-                aria-label="Filter by project"
-                value={projectFilter}
-                onChange={(e) => setProjectFilter(e.target.value)}
-                className="h-8 px-2.5 text-xs rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
-              >
-                <option value="all">All scopes</option>
-                {data?.facets.projects.map((p) => {
-                  const val = p.id === null ? "kb" : String(p.id);
+                {(["all", "action", "question"] as KindFilter[]).map((k) => {
+                  const count =
+                    k === "all" ? kindCounts.all : k === "action" ? kindCounts.action : kindCounts.question;
+                  const label = k === "all" ? "All" : k === "action" ? "Tasks" : "Questions";
                   return (
-                    <option key={val} value={val}>
-                      {p.name} ({p.count})
-                    </option>
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setKindFilter(k)}
+                      className={`px-2.5 h-8 font-medium transition-colors ${
+                        kindFilter === k
+                          ? "bg-[var(--accent)] text-white dark:text-[#090D16]"
+                          : "bg-[var(--bg-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {label} ({count})
+                    </button>
                   );
                 })}
-              </select>
-
-              <select
-                aria-label="Filter by owner"
-                value={ownerFilter}
-                onChange={(e) => setOwnerFilter(e.target.value)}
-                className="h-8 px-2.5 text-xs rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
-              >
-                <option value="all">All owners</option>
-                {data?.facets.owners.map((o) => (
-                  <option key={o.name} value={o.name}>
-                    @{o.name} ({o.count})
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Filter by tag"
-                value={tagFilter}
-                onChange={(e) => setTagFilter(e.target.value)}
-                className="h-8 px-2.5 text-xs rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
-              >
-                <option value="all">All tags</option>
-                {data?.facets.tags.map((t) => (
-                  <option key={t.name} value={t.name}>
-                    #{t.name} ({t.count})
-                  </option>
-                ))}
-              </select>
+              </div>
 
               <select
                 aria-label="Group items by"
@@ -598,25 +641,202 @@ export function ActionsClient() {
                 onChange={(e) => setGroupBy(e.target.value as GroupBy)}
                 className="h-8 px-2.5 text-xs rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
               >
-                <option value="file">Group: File</option>
+                <option value="file">Group: Note</option>
                 <option value="project">Group: Project</option>
                 <option value="owner">Group: Owner</option>
                 <option value="due">Group: Due date</option>
               </select>
+
+              {showProjectFilter && (
+                <select
+                  aria-label="Filter by project"
+                  value={projectFilter}
+                  onChange={(e) => setProjectFilter(e.target.value)}
+                  className="h-8 px-2.5 text-xs rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
+                >
+                  <option value="all">All scopes</option>
+                  {data?.facets.projects.map((p) => {
+                    const val = p.id === null ? "kb" : String(p.id);
+                    return (
+                      <option key={val} value={val}>
+                        {p.name} ({p.count})
+                      </option>
+                    );
+                  })}
+                </select>
+              )}
+
+              {showOwnerFilter && (
+                <select
+                  aria-label="Filter by owner"
+                  value={ownerFilter}
+                  onChange={(e) => setOwnerFilter(e.target.value)}
+                  className="h-8 px-2.5 text-xs rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
+                >
+                  <option value="all">All owners</option>
+                  {data?.facets.owners.map((o) => (
+                    <option key={o.name} value={o.name}>
+                      @{o.name} ({o.count})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {showTagFilter && (
+                <select
+                  aria-label="Filter by tag"
+                  value={tagFilter}
+                  onChange={(e) => setTagFilter(e.target.value)}
+                  className="h-8 px-2.5 text-xs rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)]"
+                >
+                  <option value="all">All tags</option>
+                  {data?.facets.tags.map((t) => (
+                    <option key={t.name} value={t.name}>
+                      #{t.name} ({t.count})
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="btn btn-sm btn-outline text-xs h-8 inline-flex items-center gap-1"
+                >
+                  <X className="w-3 h-3" aria-hidden />
+                  Clear filters
+                </button>
+              )}
             </div>
 
             {loading ? (
               <div className="py-16 text-center text-sm text-[var(--text-secondary)]">
-                Scanning vault for action items and open questions…
+                Scanning notes for tasks and open questions…
               </div>
             ) : groupedItems.length === 0 ? (
-              <div className="py-16 text-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-secondary)]/30 space-y-2">
-                <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" aria-hidden />
-                <div className="text-sm font-semibold">Inbox zero for current filters</div>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  No open items matched. Try toggling Journal or Done, or clearing active filters.
-                </p>
-              </div>
+              vaultHasZeroItems ? (
+                <div className="p-6 sm:p-8 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-secondary)]/30 space-y-4">
+                  <div className="flex items-start gap-3">
+                    <FileText className="w-6 h-6 text-[var(--accent)] shrink-0 mt-0.5" aria-hidden />
+                    <div className="space-y-1">
+                      <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                        No tasks or open questions found yet
+                      </h2>
+                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                        Actions automatically scans Markdown notes in your Vault and linked projects. Add checkboxes, <code className="font-mono">TODO:</code> lines, or <code className="font-mono">QUESTION:</code> items to any note and they will appear here.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="relative rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] p-3.5 font-mono text-xs text-[var(--text-secondary)] whitespace-pre-wrap">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyExample()}
+                      className="btn btn-sm btn-outline text-[11px] h-7 px-2 inline-flex items-center gap-1 float-right ml-2"
+                    >
+                      <Copy className="w-3 h-3" aria-hidden />
+                      Copy example
+                    </button>
+                    {EXAMPLE_MARKDOWN}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => router.push("/")}
+                      className="btn btn-sm btn-primary text-xs inline-flex items-center gap-1.5"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" aria-hidden />
+                      Open Vault
+                    </button>
+                    {!includeJournal && (
+                      <button
+                        type="button"
+                        onClick={() => setIncludeJournal(true)}
+                        className="btn btn-sm btn-outline text-xs inline-flex items-center gap-1.5"
+                      >
+                        <CalendarDays className="w-3.5 h-3.5" aria-hidden />
+                        Also scan Journals
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : hasActiveFilters ? (
+                <div className="py-14 px-6 text-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-secondary)]/30 space-y-3">
+                  <Search className="w-7 h-7 text-[var(--text-tertiary)] mx-auto" aria-hidden />
+                  <div className="space-y-1">
+                    <div className="text-sm font-semibold">No items match your filters</div>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Try clearing your search or resetting active filters.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="btn btn-sm btn-outline text-xs inline-flex items-center gap-1.5"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden />
+                    Clear all filters
+                  </button>
+                </div>
+              ) : (
+                <div className="py-14 px-6 text-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-secondary)]/30 space-y-3">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" aria-hidden />
+                  {statusTab === "open" ? (
+                    <>
+                      <div className="space-y-1">
+                        <div className="text-sm font-semibold">All caught up!</div>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          No open tasks or unanswered questions right now.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {(summary?.done_total ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setStatusTab("done")}
+                            className="btn btn-sm btn-outline text-xs"
+                          >
+                            View Completed ({summary?.done_total})
+                          </button>
+                        )}
+                        {!includeJournal && (
+                          <button
+                            type="button"
+                            onClick={() => setIncludeJournal(true)}
+                            className="btn btn-sm btn-outline text-xs inline-flex items-center gap-1"
+                          >
+                            <CalendarDays className="w-3.5 h-3.5" aria-hidden />
+                            Also scan Journals
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  ) : statusTab === "attention" ? (
+                    <div className="space-y-1">
+                      <div className="text-sm font-semibold">Nothing overdue or untouched</div>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        No open items have passed their due date or sat in notes untouched for 14+ days.
+                      </p>
+                    </div>
+                  ) : statusTab === "done" ? (
+                    <div className="space-y-1">
+                      <div className="text-sm font-semibold">No completed items yet</div>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Check off a task or resolve a question in the Open tab to see completed work here.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <div className="text-sm font-semibold">No hidden items</div>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Items you hide are removed from your Open queue without editing the source notes.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )
             ) : (
               <div className="space-y-4">
                 {groupedItems.map((group) => (
@@ -642,8 +862,9 @@ export function ActionsClient() {
                             type="button"
                             onClick={() => router.push(`/?file=${group.fileId}`)}
                             className="btn btn-sm btn-outline text-[11px] h-6 px-2 inline-flex items-center gap-1"
+                            title={`Open note in Vault (#${group.fileId})`}
                           >
-                            Open
+                            Open note
                             <ExternalLink className="w-3 h-3" aria-hidden />
                           </button>
                         )}
@@ -654,6 +875,11 @@ export function ActionsClient() {
                       {group.items.map((item) => {
                         const isBusy = busyKey === item.item_key;
                         const isAnswering = answeringKey === item.item_key;
+                        const badgeTooltip = item.marker
+                          ? `Detected from "${item.marker}"`
+                          : item.kind === "question"
+                            ? "Detected open question"
+                            : "Detected task";
                         return (
                           <div key={item.item_key} className="px-4 py-3 space-y-2">
                             <div className="flex items-start gap-3">
@@ -673,8 +899,8 @@ export function ActionsClient() {
                                   item.dismissed
                                     ? "Restore item first"
                                     : item.status === "done"
-                                      ? "Reopen"
-                                      : "Mark done"
+                                      ? "Reopen in source note"
+                                      : "Mark done in source note"
                                 }
                                 className="mt-0.5 text-[var(--text-secondary)] hover:text-[var(--accent)] disabled:opacity-40 transition-colors shrink-0"
                               >
@@ -688,7 +914,8 @@ export function ActionsClient() {
                               <div className="flex-1 min-w-0 space-y-1.5">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                                    title={badgeTooltip}
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
                                       item.kind === "question"
                                         ? "bg-sky-500/15 text-sky-400 border border-sky-500/30"
                                         : "bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border-strong)]"
@@ -697,7 +924,7 @@ export function ActionsClient() {
                                     {item.kind === "question" && (
                                       <HelpCircle className="w-2.5 h-2.5" aria-hidden />
                                     )}
-                                    {item.marker ?? (item.kind === "question" ? "Question" : "Action")}
+                                    {item.kind === "question" ? "Question" : "Task"}
                                   </span>
 
                                   {item.priority && (
@@ -713,6 +940,7 @@ export function ActionsClient() {
                                       onClick={() =>
                                         setOwnerFilter((cur) => (cur === owner ? "all" : owner))
                                       }
+                                      title={`Filter by @${owner}`}
                                       className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--bg-primary)] border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--accent)]"
                                     >
                                       <User className="w-2.5 h-2.5" aria-hidden />@{owner}
@@ -733,8 +961,11 @@ export function ActionsClient() {
                                   )}
 
                                   {item.is_stale && (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-500/15 text-amber-400">
-                                      Stale {item.age_days}d
+                                    <span
+                                      title={`Source note last updated ${item.age_days} days ago`}
+                                      className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-500/15 text-amber-400"
+                                    >
+                                      Untouched {item.age_days}d
                                     </span>
                                   )}
                                 </div>
@@ -753,9 +984,11 @@ export function ActionsClient() {
                                   <button
                                     type="button"
                                     onClick={() => router.push(`/?file=${item.file_id}`)}
-                                    className="font-mono hover:text-[var(--accent)] transition-colors"
+                                    title={`Open note in Vault (#${item.file_id})`}
+                                    className="inline-flex items-center gap-1 hover:text-[var(--accent)] transition-colors"
                                   >
-                                    #{item.file_id} · {item.file_title}:{item.line}
+                                    <span>{item.file_title} · line {item.line}</span>
+                                    <ExternalLink className="w-2.5 h-2.5" aria-hidden />
                                   </button>
                                   {item.section && <span>in {item.section}</span>}
                                   {item.project_name && (
@@ -776,10 +1009,10 @@ export function ActionsClient() {
                                       setAnswerText("");
                                     }}
                                     className="btn btn-sm btn-outline text-[11px] h-7 px-2 inline-flex items-center gap-1"
-                                    title="Record answer or resolution note in source file"
+                                    title="Write answer or resolution into the source note"
                                   >
                                     <MessageSquarePlus className="w-3 h-3" aria-hidden />
-                                    Answer
+                                    {item.kind === "question" ? "Answer" : "Resolve"}
                                   </button>
                                 )}
 
@@ -788,7 +1021,7 @@ export function ActionsClient() {
                                   disabled={isBusy}
                                   onClick={() => void openPromoteDialog(item)}
                                   className="btn btn-sm btn-outline text-[11px] h-7 px-2 inline-flex items-center gap-1"
-                                  title="Schedule on Calendar"
+                                  title="Create a Calendar event for this item"
                                 >
                                   <CalendarPlus className="w-3 h-3" aria-hidden />
                                   Schedule
@@ -800,6 +1033,7 @@ export function ActionsClient() {
                                     disabled={isBusy}
                                     onClick={() => void applyResolve(item, "undismiss")}
                                     className="btn btn-sm btn-outline text-[11px] h-7 px-2 inline-flex items-center gap-1"
+                                    title="Return item to your Actions list"
                                   >
                                     <RotateCcw className="w-3 h-3" aria-hidden />
                                     Restore
@@ -810,9 +1044,10 @@ export function ActionsClient() {
                                     disabled={isBusy}
                                     onClick={() => void applyResolve(item, "dismiss")}
                                     className="btn btn-sm btn-outline text-[11px] h-7 px-2 inline-flex items-center gap-1 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-                                    title="Dismiss from open queue"
+                                    title="Hide from Actions without changing the source note"
                                   >
                                     <EyeOff className="w-3 h-3" aria-hidden />
+                                    Hide
                                   </button>
                                 )}
                               </div>
@@ -832,8 +1067,12 @@ export function ActionsClient() {
                                   autoFocus
                                   value={answerText}
                                   onChange={(e) => setAnswerText(e.target.value)}
-                                  placeholder="Enter answer or resolution note..."
-                                  className="flex-1 min-w-[220px] h-8 px-2.5 text-xs rounded-lg border border-[var(--border-strong)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                                  placeholder={
+                                    item.kind === "question"
+                                      ? "Write your answer (saved into the source note and marked resolved)..."
+                                      : "Add a resolution note (saved into the source note and marked done)..."
+                                  }
+                                  className="flex-1 min-w-[240px] h-8 px-2.5 text-xs rounded-lg border border-[var(--border-strong)] bg-[var(--bg-primary)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                                 />
                                 <button
                                   type="submit"
@@ -841,7 +1080,7 @@ export function ActionsClient() {
                                   className="btn btn-sm btn-primary text-xs h-8 inline-flex items-center gap-1"
                                 >
                                   <Check className="w-3 h-3" aria-hidden />
-                                  Save Resolution
+                                  Save to Note
                                 </button>
                                 <button
                                   type="button"
@@ -928,7 +1167,7 @@ export function ActionsClient() {
             </div>
 
             <div className="space-y-1">
-              <label className="font-semibold text-[var(--text-secondary)]">Calendar Entity</label>
+              <label className="font-semibold text-[var(--text-secondary)]">Calendar</label>
               <select
                 value={promoteModal.entityId}
                 onChange={(e) =>
@@ -936,7 +1175,7 @@ export function ActionsClient() {
                 }
                 className="w-full h-9 px-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-primary)]"
               >
-                <option value="auto">Action Items (auto-create if missing)</option>
+                <option value="auto">Action Items (default)</option>
                 {calendarEntities.map((ent) => (
                   <option key={ent.id} value={String(ent.id)}>
                     {ent.name}
