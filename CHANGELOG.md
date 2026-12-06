@@ -1,5 +1,11 @@
 # Changelog
 
+## 8.2.1 (2026-12-06)
+
+### Fixed
+
+- **Windows CI cross-platform path test (`kxta-core`).** Updated `claude-desktop` path assertions in `packages/core/tests/mcp-install/json-installers.test.ts` to use `path.join` instead of hardcoded POSIX forward slashes so Windows runners pass cleanly.
+
 ## 8.2.0 (2026-12-06)
 
 ### Added
