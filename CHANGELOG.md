@@ -4,359 +4,264 @@
 
 ### Added
 
-- **Redesigned About & Release Notes dialog (`AboutDialog` & `/api/about`).** Added `parseChangelog` (`apps/web/src/lib/changelog-parser.ts`) and upgraded `/api/about` to return structured release metadata (`releases`, `totalReleases`, `license`, project links) with live dev reloading and explicit `CHANGELOG.md` copying in `packages/cli/scripts/pack-bundle.mjs`. Redesigned `AboutDialog` with a compact brand header, 1-click version and release-notes copy, left release selector sidebar, instant search and `Added`/`Changed`/`Fixed`/`Breaking` category filters, semantic change badges, explicit fetch error/retry handling, and high-contrast Light/Dark cards.
+- **Redesigned About & Release Notes popup.** Browse releases in a clean sidebar, search updates, filter by category, and copy release details in one click.
 
 ### Changed
 
-- **Constant SQLite statements via `json_each(?)` (`kxta-core`, `apps/web`).** Replaced dynamic `IN (?, ?, ...)` placeholder lists in `getTagsForFiles`, `GET /api/files` favorites lookup, and `ensureChunksAndEmbeddings` (`fileIds` filter) with `IN (SELECT value FROM json_each(?))` so statement-cache hit rates stay near 100% and large vaults never hit SQLite's bind-parameter limit.
-- **SQLite FTS-backed byte/token estimation for project files (`listFiles`).** Added conditional scalar subqueries against `fts_index` when `files.content IS NULL` under `include_content: false`, computing bytes/chars from the indexed FTS row without per-file disk reads while keeping zero FTS lookups for inline Knowledge Base files.
-- **Batched vector chunk backfill & single-pass `getEmbeddingStats`.** Collapsed `getEmbeddingStats` from three `file_chunks` table scans into a single conditional aggregate and updated `ensureChunksAndEmbeddings` Step A to fetch metadata first, then resolve bodies per 100-file batch via `LEFT JOIN fts_index` to keep heap bounded.
-- **KB actions parser cache & `/api/welcome` stats caching.** Added a bounded LRU `(file_id, content_hash)` cache for local KB files in `packages/core/src/actions/index.ts` (preserving live disk reads for project reference files), fingerprint-cached SQLite aggregates in `GET /api/welcome` via `welcomeStatsCache` (keeping live WAL `db_size_bytes`), and memoized calendar `entityName` lookups per request.
-- **MCP `files_describe` & `files_regex_search` optimizations (`apps/mcp`).** Reused `COALESCE(files.content, fts_index.content)` in `files_describe` backlinks probing and added a single-line-safe `buildLinePreFilter` check before `content.split("\n")` in `files_regex_search` (skipping prefiltering for negated classes, whitespace classes, and lookarounds that can span lines).
+- **Clearer Actions & Open Questions tab.** Added a plain-English guide, unified Open / Needs Attention / Completed / Hidden tabs, and simpler labels.
+- **Faster loading and search across large vaults.** Sped up file browsing, search, the Welcome screen, and background indexing so large vaults stay responsive.
+
+### Fixed
+
+- **Document Outline scrolling.** Clicking headings in a note's Outline menu now reliably jumps to the right section.
+- **Local network access in dev mode.** Opening the local app from another device on your network now works smoothly without blocked live updates.
 
 ## 8.2.1 (2026-12-06)
 
 ### Fixed
 
-- **Windows CI cross-platform path test (`kxta-core`).** Updated `claude-desktop` path assertions in `packages/core/tests/mcp-install/json-installers.test.ts` to use `path.join` instead of hardcoded POSIX forward slashes so Windows runners pass cleanly.
+- **Windows test compatibility.** Fixed a cross-platform path check for Claude Desktop setups on Windows.
 
 ## 8.2.0 (2026-12-06)
 
 ### Added
 
-- **Welcome Screen Context Statistics (`WelcomeBanner` & `/api/welcome`).** Added a 4-card Context Statistics strip showing Context Files (KB, project, and repo counts), Total Context (estimated tokens, raw text bytes across KB and project files, and tag count), Size on Disk (SQLite vault + WAL + FTS5), and clickable Open Actions linking to `/actions`, plus an **Actions & Questions** quick-action button.
-- **Expanded 18-agent MCP, hooks & onboarding coverage.** Added automated MCP installers for **Windsurf** (`~/.codeium/windsurf/mcp_config.json`), **Antigravity** (`~/.gemini/config/mcp_config.json`), **Kiro** (`~/.kiro/settings/mcp.json`), **VS Code** (`User/mcp.json` under `servers`), **Zed** (`settings.json` under `context_servers` with JSONC comment/trailing-comma preservation), **OpenCode** (`opencode.json`/`.jsonc` under `mcp`), and **Kilo Code** (`kilo.json`/`.jsonc` under `mcp`); added `.roorules` onboarding & MCP snippet for **Roo Code**; added Linux and Windows Microsoft Store (`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\`) path detection for **Claude Desktop**; and updated `OnboardModal`, WebUI install snippets, `docs/MCP.md`, and `docs/HOOKS.md`.
+- **Welcome Screen Context Statistics.** See your context files, estimated tokens, disk usage, and open actions at a glance on the home screen.
+- **Support for 18 AI coding assistants.** Added setup, instructions, and connection support across Windsurf, Antigravity, Kiro, VS Code, Zed, OpenCode, Kilo Code, Roo Code, and more.
 
 ### Changed
 
-- **Clean Claude Code vs. Claude Desktop config separation.** Scoped `claude-desktop` (`Claude Desktop (Chat & Cowork)`) strictly to `claude_desktop_config.json` so it never collides with or overwrites `claude-code` entries in `~/.claude/settings.json`; clarified across UI, templates, and docs that `claude-code` covers CLI, IDE extensions, and local sessions in Claude Desktop's **Code** tab.
-- **Zero-copy vector search slab & SQLite `node:sqlite` optimizations.** Replaced per-query `Float32Array` buffer copies with a contiguous `VectorSlab` cache (`packages/core/src/retrieval/vectors.ts`, `hybrid.ts`), added an LRU prepared-statement cache (256-entry cap, cleared on DDL/`exec`/`close`), plain-object row normalization, `mmap_size`, and `PRAGMA optimize` on close across `kxta-core` and `kontexta-relay`.
-- **Faster Knowledge Graph, Hygiene, WebUI badges & cleaner CLI startup.** Pre-compiled `/api/graph` Pass 1B regexes with substring pre-filtering, symmetric Pass 3A pairs, and skipped TF-IDF fallback when all nodes are embedded; eliminated the N+1 `fts_index` query in `hygiene.ts` via `LEFT JOIN` and pre-tokenized project file paths; replaced frequent WebUI badge polling with debounced, cached WebSocket `badges` push updates (`60s` fallback); and passed `--disable-warning=ExperimentalWarning` in `packages/cli/src/start.ts`.
+- **Cleaner Claude Desktop vs. Claude Code setup.** Kept Claude Desktop and Claude Code configurations separate so setting up one never overwrites the other.
+- **Faster search, Knowledge Graph, and live updates.** Sped up semantic search, hygiene scans, graph loading, and real-time badge updates across the web app.
 
 ## 8.1.0 (2026-12-05)
 
 ### Added
 
-- **Action Item & Open Question Harvester (`/actions`, API & MCP tools).** Added a cross-vault harvester scanning Markdown/text files (while skipping YAML frontmatter and fenced code blocks) for GFM checkboxes (`- [ ]` / `- [x]`), explicit markers (`TODO:`, `ACTION:`, `NEXT:`, `FIXME:`, `OPEN QUESTION:`, `QUESTION:`, `Q:`, `TBD:`, `DECISION NEEDED:`), and bullets under Open Questions headings, extracting `@owner` mentions, `due:YYYY-MM-DD` dates, priority tags, and section provenance. Added a dedicated `/actions` workspace view with KPI filters, `AppRail` open-count badge, two-way Markdown completion/reopening/answering (`line_hash`-guarded via `updateFile`), Calendar event promotion, dismissals (`023-action-dismissals.sql`), one-click Markdown **Copy Digest**, and three MCP tools (`actions_list`, `actions_resolve`, `actions_dismiss`).
-- **Copyable File `#id` badge in `ContentPane`.** Added a clickable `#id` pill in the file viewer header (displaying `gid` in tooltip when present) alongside `#id` filter hints.
+- **Actions & Open Questions workspace.** Automatically gathers unfinished checkboxes, `TODO:` items, and open questions from your notes so you can check them off, answer, hide, or schedule them on your Calendar.
+- **Copyable File IDs.** Click any note's `#id` badge in the viewer header to copy it for quick search or agent prompts.
 
 ### Changed
 
-- **Native-free setup with built-in `node:sqlite`, native `RegExp`, and Node 24 LTS support.** Replaced `better-sqlite3` across `kxta-core` and `kontexta-relay` with Node's built-in `node:sqlite` (`DatabaseSync` adapter with savepoint transactions, row/BLOB normalization, and SQLite error mapping) and replaced native `re2` with JavaScript `RegExp` plus an escape- and character-class-aware ReDoS guard. Updated CLI preflight/doctor diagnostics, `bootstrap` / `bootstrap.ps1`, Dockerfiles, CI workflows (adding Node 22 + Node 24 smoke matrix), and install docs (`npx -y kontexta@latest start`).
-- **Viewer-matched PDF export renderer (`kxta-publish` + `apps/web`).** Overhauled `renderMarkdownToPdf` with full Light and Dark (`Blueprint × Ember`) palettes, H1–H6 typography with `H1`/`H2` rules and `pageBreakBefore` orphan protection, GitHub callout cards (`[!NOTE]`–`[!CAUTION]`), bordered language-labeled code cards preserving indentation, clean GFM task-list checkboxes, proportional striped tables, strict URL/local access policies, and client-captured high-DPI Mermaid PNG embedding (`POST /api/files/[id]/export-pdf`).
+- **Simpler installation with zero native add-ons.** Runs directly on built-in Node.js tools with Node 22 and Node 24 support, removing native build steps.
+- **Matching Light & Dark PDF exports.** Exported PDFs now match the viewer's typography, callouts, tables, checklists, and diagrams.
 
 ## 8.0.1 (2026-11-29)
 
 ### Fixed
 
-- **Restored visible Light/Dark mode toggle across desktop & mobile headers.** Removed `lg:hidden` from the `TopBar` theme toggle button, disabled implicit `system` theme fallback (`enableSystem={false}` in `ThemeProvider`), and normalized `(resolvedTheme ?? theme)` handling in both `TopBar` and `AppRail`.
+- **Always-visible theme switcher.** Restored the Light/Dark toggle across desktop and mobile headers.
 
 ### Changed
 
-- **Significantly faster local source dev mode (`next dev`).** Switched the default `apps/web` `dev` script from `next dev --turbopack` to `next dev` (keeping `dev:turbo` available), enabled `experimental.optimizePackageImports` (`lucide-react`, Radix UI, `sonner`), expanded `onDemandEntries` (`10m` / `12` pages), shared `db-init` and hook-staging state across dev route bundles on `globalThis`, added hover/focus `router.prefetch()` on `AppRail` links, and added `apps/web/src/app/loading.tsx`.
+- **Faster local development startup.** Reduced reload and navigation delays when running the web app from source.
 
 ## 8.0.0 (2026-11-29)
 
 ### Added
 
-- **Persistent desktop `AppRail` navigation & Focus Mode.** Added a slim vertical `AppRail` across Vault (`/`), Knowledge Graph (`/graph`), Calendar (`/calendar`), Knowledge Hygiene (`/hygiene`), Conflict Manager (`/conflicts`), and Brain & Sync (`/brain`), plus Focus Mode (`Ctrl/Cmd+\`) and collapsible `ThreePane` sidebars.
-- **Interactive Home Dashboard (`WelcomeBanner`).** Added Quick Actions (`New File`, `Open Graph`, `Open Calendar`, `Knowledge Hygiene`), Vault Pulse status cards, a **Continue Reading** recent-files grid, and direct **Edit Profile** / **Set Up Profile** / **Resolve in Calendar** / **+ Add Event** actions.
-- **Split-view Markdown Editor, Formatting Toolbar & History Diff Preview.** Added a formatting toolbar (`H2`, `Bold`, `Italic`, `Code`, `List`, `Checklist`, `Link`, `Table`), `Ctrl/Cmd+S` save shortcut (with concurrent-save guard), live `Split` preview mode, discard confirmation on tab switching, an Outline (TOC) popover with deduplicated heading slugs, tag autocomplete + clickable tag filters, and inline commit **Preview diff** backed by `GET /api/files/[id]/history/diff`.
+- **Persistent navigation rail & Focus Mode.** Quickly switch between Vault, Graph, Calendar, Hygiene, Conflicts, and Brain & Sync, or hide sidebars to read distraction-free.
+- **Interactive Welcome dashboard.** Jump straight into new notes, recent files, your user profile, and upcoming calendar events.
+- **Split-view Markdown editor & commit diffs.** Write with a formatting toolbar, live side-by-side preview, document Outline, tag autocomplete, and inline history diffs.
 
 ### Changed
 
-- **Refined Blueprint × Ember visual system & light-mode prose legibility.** Replaced the blanket dark-mode zero-radius override with subtle rounded geometry, softened borders, added semantic prose heading/strong tokens for WCAG AA+ contrast in light mode, unified `.btn-primary` / `.btn-secondary` / `.btn-destructive` / `.input` styles, and constrained prose line length (`max-w-[74ch]`).
-- **Streamlined `TopBar`, `FolderTree`, `FileList`, and modals.** Decluttered `TopBar`, preserved authentic filename/tag casing and decoupled chevron expand/select in `FolderTree` with accurate project counts, kept `FileListFilter` visible with hover star/download/delete actions (with confirmation), redesigned `NewFileDialog` (`Note`/`Dictionary` cards), converted `DocsModal` to a grouped left-sidebar layout, added a 3-step progress bar and progressive profile details to `FirstRunWizard`, and tucked advanced network fields on `/login`.
-- **Unified specialized pages.** Added `AppRail` and consistent headers across `/graph` (floating glass HUD), `/hygiene` (clickable issue KPI cards), `/calendar`, `/conflicts`, and `/brain` (connection status pill, copyable Share IDs, and themed controls).
+- **Refreshed visual design.** Improved contrast, spacing, and reading width across Light and Dark themes.
+- **Streamlined navigation & setup.** Simplified headers, file lists, New File options, Documentation browser, and the first-run wizard.
 
 ## 7.4.3 (2026-11-29)
 
 ### Changed
 
-- **SQLite pragmas & throttled request init.** Configured `synchronous = NORMAL`, `cache_size = -32000` (32 MB cache), and `temp_store = MEMORY`; skipped redundant steady-state data-dir re-resolution in `ensureDbInitialized()` and throttled `recordClientConnected()` heartbeats to once per minute.
-- **Metadata-only `/api/files` & fast project `/api/folders`.** Added `include_content: false` in `listFiles` returning SQLite-side `content_bytes` and `content_chars` (preserving exact ASCII/multi-byte token estimation without transferring full bodies into JS), added `FOLDER_SCAN_SKIP_DIRS`, and derived registered project folders directly from indexed SQLite paths matching the same skip rules.
-- **Two-stage hybrid vector search & route fingerprint caches.** Split `hybridSearch` vector scoring from selective chunk/file hydration, added a 64-entry LRU cache for default ONNX query embeddings, and added short-TTL fingerprint caches for `/api/graph` (20s) and `/api/hygiene` (15s) keyed on files, tags, projects, embeddings, and dismissals.
-- **Lighter frontend & Docker runner image.** Consolidated duplicate `/api/conflicts` polling with tab-visibility pausing, throttled WebSocket file-watcher refreshes (`350ms`), lazy-loaded home dialogs (`next/dynamic`, kept mounted after first open) and plain-text export (`unified`/`remark-*`), added 150-row incremental windowing to `FileList`, removed 8 unused `@tiptap/*` packages from `apps/web` and `packages/cli`, and stripped non-Linux `onnxruntime-node` binaries (`darwin`/`win32`) plus browser-only `onnxruntime-web/dist` assets from the Docker runner image.
+- **Faster vault browsing and search.** Reduced memory use and skipped unnecessary data transfers when listing large project folders.
+- **Lighter app and container size.** Removed unused editor packages and trimmed platform binaries from the Docker image.
 
 ## 7.4.2 (2026-11-29)
 
 ### Added
 
-- **Knowledge Graph richer explicit links & semantic similarity edges (`/api/graph`, `/graph`).** Expanded explicit `link` detection to parse markdown links `[text](path)`, wiki-links `[[title]]`, explicit file ID references (`#id`, `file #id`, `file_id:id`), and inline-backtick repo path mentions (supporting cross-scope KB ↔ project edges in **All vault** view while stripping fenced code blocks and falling back to `files.content` when `fts_index` has no row). Added `kind: "semantic"` edges computed from per-file mean `file_chunks` Float32 embeddings (cosine `>= 0.55`) with an automatic TF-IDF keyword-similarity fallback (`>= 0.22`) for unembedded files, plus a **Semantic** toggle, dotted green edge styling, and a **Semantically Related** section in the node inspector.
-- **Knowledge Hygiene active-branch staleness disclaimer & branch detection.** Added `.git/HEAD` branch resolution (`checked_projects`, `project_branch`, and `stale_references_disclaimer`) to `HygieneReport`, documented the active-branch caveat in `admin_overview(mode="hygiene")` and copied agent prompts, and displayed an explicit branch disclaimer banner and branch badges on the **Stale References** tab in `/hygiene`.
+- **Richer Knowledge Graph connections.** Automatically links notes by Markdown links, wiki-links, file IDs, and semantic similarity.
+- **Branch awareness in Knowledge Hygiene.** Shows the active Git branch when checking for broken project file links.
 
 ## 7.4.1 (2026-11-29)
 
 ### Fixed
 
-- **Knowledge Graph force-layout stability & zoom range.** Normalized spring forces by node degree, clamped per-edge forces and per-iteration displacements with simulated-annealing cooling, added finite coordinate guards, and lowered minimum fit/manual zoom to `0.08` so dense graphs (`150` nodes / `1000+` edges) no longer fly off-screen in Force mode.
-- **Graph worktree & boilerplate `README` noise.** Added `.worktrees`, `worktrees`, and `vendor` to indexer `SKIP_DIRS` and the file watcher `ignored` filter; excluded worktree paths in `/api/graph`, prioritized Knowledge Base nodes before project files, skipped generic boilerplate titles (such as `README`, `index`, `changelog`) in plain-text backlink probing, capped per-node backlinks, and defaulted `/graph` scope to **KB only**.
-- **Knowledge Hygiene strictly scoped to Knowledge Base.** Restricted duplicate and note-vs-dictionary scanning in `analyzeKnowledgeHygiene` to Knowledge Base files (`project_id IS NULL`) and rejected physical project files in `resolveDuplicateFiles` (keeping `project_id` solely to scope stale-reference repo validation).
+- **Steadier Knowledge Graph layout.** Large graphs now stay nicely framed with smoother zooming and less clutter from boilerplate files or worktrees.
+- **Cleaner Knowledge Hygiene scope.** Keeps duplicate and overlap checks focused strictly on your Knowledge Base notes.
 
 ## 7.4.0 (2026-11-29)
 
 ### Added
 
-- **Knowledge Hygiene resolution workflows (`/hygiene`, `/api/hygiene/resolve`, migration `022-hygiene-dismissals.sql`).** Added persisted dismissals (`dismiss` / `undismiss` with a **Dismissed** toggle), auto-suggested replacement paths for moved/renamed project files with 1-click **Replace** / **All (N)** rewriting (preserving `./`, `:line`, `#anchor`, `?query` and skipping fenced code blocks), lossless inline **Edit Line** / **Remove Line** actions, a **Compare & Merge** modal (side-by-side preview, editable merge preview, survivor swap, automatic unique-tag migration), and **Copy Agent Prompt** helpers. Added `include_dismissed` support to MCP `admin_overview(mode="hygiene")`.
-- **Redesigned Knowledge Graph (`/graph`, `/api/graph`).** Replaced the fixed-box layout with a pure collision-avoided layout engine supporting **Force**, **Radial** (BFS around focused node), and **Cluster** modes, auto-fit camera framing, cursor-centered wheel zoom, responsive Blueprint grid canvas, curved directional backlink arrows, pill-backed smart labels (`auto` / `all` / `focus`), top-left quick-jump search (`/` + `Enter`), scope/orphan/class-legend filters, **Local 1-hop / 2-hop** neighborhood focus, and a node inspector with inline file content preview.
+- **One-click Hygiene fixes & file merging.** Replace broken links, dismiss false alarms, or compare and merge duplicate notes side by side.
+- **Redesigned Knowledge Graph.** Explore Force, Radial, and Cluster layouts with quick search, 1-hop/2-hop focus, and an inline note preview.
 
 ### Fixed
 
-- **Graph journal filtering before limit.** Excluded journal entries in SQL before `LIMIT 150` in `/api/graph` when journal visibility is off so journal files cannot crowd out KB/project nodes.
+- **Better graph results when journals are hidden.** Journal entries no longer crowd out core notes and project files in the Knowledge Graph.
 
 ## 7.3.0 (2026-11-28)
 
 ### Added
 
-- **File ID & GID search.** The webapp search bar (`/api/search` and `SearchDialog`) and file-list filter now recognize numeric IDs (`42`, `#42`, `id:42`, `file:42`, `file_id:42`) and global IDs (`<localId>@<machineId>`, `gid:...`).
-- **Command palette search.** `SearchDialog` renders highlighted `title_highlight` and `match_excerpt` snippets, supports inline filters (`tag:`, `kind:`, `is:fav`, `in:journal`), shows recent files, and includes a `>` command mode.
-- **Heading-aware chunking & SQLite vector index.** Added migration `021-retrieval-chunks.sql` (`file_chunks` table storing heading paths, line offsets, content hashes, and unit-normalized Float32 embeddings) with incremental chunk syncing across file writes and bounded embedding backfill on reindex.
-- **Offline hybrid search & chunk-level context packing.** Combined FTS5 BM25, Float32 vector similarity, and RRF fusion via `hybridSearch` (with lexical heading-chunk selection on BM25 fallback), wired `hybrid` and `chunk_level` options into `bundleSearch` and MCP `files_search`, and surfaced `best_chunk` section matches and `semantic` badges in `/api/search` and `SearchDialog`.
-- **Knowledge Hygiene analysis & dashboard (`/hygiene`).** Added `analyzeKnowledgeHygiene` to detect near-duplicate files, note-vs-dictionary overlaps, and stale repo-relative references; exposed it via MCP `admin_overview(mode="hygiene")`, `/api/hygiene` (`GET` report / `POST` embedding backfill), `/hygiene`, `TopBar`, and the command palette.
-- **Interactive Knowledge Graph (`/graph`).** Visualizes files connected by backlinks and shared tags with pan, zoom, drag, class/tag filters, and direct **Open in Vault** deep linking.
-- **Responsive mobile layout.** Replaced the phone blocker with a 3-tab mobile layout (**Browse** / **Files** / **Read**) and a compact mobile navigation menu in `TopBar`.
-- **First-class `AGENTS.md` onboarding.** Added `AGENTS.md` scaffolds for `windsurf`, `opencode`, and `generic` (default in `OnboardModal`), preserved existing content on create-mode re-runs, and checked in a root `AGENTS.md`.
+- **Search by File ID & command palette.** Jump straight to any file with `#42` or filter results inline by tag, type, or favorite status.
+- **Smarter hybrid search.** Combines keyword and AI meaning search to surface the most relevant sections of long notes first.
+- **Knowledge Hygiene & Knowledge Graph.** Added dedicated pages to spot duplicate/broken notes and visualize how your vault connects.
+- **Mobile-friendly layout.** Added dedicated Browse, Files, and Read tabs on phones.
 
 ### Changed
 
-- **Off-by-default Journal visibility.** Agent journal files and the `Journal` bucket are hidden from the webapp Knowledge Base tree, default file list, text search, and upload/new-file folder pickers unless toggled on via the **Journal** header button (direct `#id` / `gid` lookup still resolves journal files).
+- **Cleaner default workspace.** Daily agent journals stay tucked away behind the **Journal** toggle unless you choose to view them.
 
 ### Fixed
 
-- **Search error classification & filter parsing.** Mapped FTS5 `no such column` and `unterminated string` errors to `FtsQueryError` (HTTP 400 instead of 500), preserved quoted tag filter values (`tag:"my tag"`), and applied journal filtering in SQL before `LIMIT 50`.
-- **First-run wizard selection race.** Derived initial agent selection synchronously in `FirstRunWizard` instead of seeding via `useEffect`, preventing fast toggles from being overwritten before applying agent selections.
+- **Clearer search error messages.** Invalid search queries now return helpful feedback instead of failing silently.
+- **Reliable first-run agent selection.** Fast clicks during initial setup are no longer overwritten.
 
 ## 7.2.3 (2026-11-14)
 
 ### Fixed
 
-- **Safer file moves.** Strengthened path validation when moving or renaming vault files to keep operations strictly within your workspace.
+- **Safer file moves.** Strengthened checks so moving or renaming notes always stays inside your workspace.
 
 ## 7.2.2 (2026-11-11)
 
 ### Removed
 
-- **Smithery publishing.** Removed Smithery package builds, registry workflows, and installation commands following changes in the upstream service.
+- **Smithery registry integration.** Removed Smithery packaging and install commands following upstream service changes.
 
 ## 7.2.1 (2026-11-11)
 
 ### Fixed
 
-- **Smithery registry compatibility.** Ensured all vault tools (including sync conflict resolution and machine management) are recognized and packaged properly for Smithery installs.
-- **File management reliability.** Fixed issues when moving or renaming files inside the knowledge vault across different system configurations.
+- **Cross-platform file management.** Fixed issues when moving or renaming notes across different operating systems.
 
-## 7.2.0 - Inline Knowledge Base storage & containment (2026-11-10)
-
-### Added
-
-- **Inline SQLite storage for Knowledge Base (Level 1 containment).** All Knowledge Base context files (`storage_type = 'local'`) are stored directly inline in the SQLite database (`files.content`), preventing AI coding assistants or external host tools from bypassing the MCP interface (`kxta`) using raw filesystem reads (`cat`, `rg`, `read_file`). External project repository files (`storage_type = 'reference'`) continue to live on disk in their respective repositories.
-- **Brotli-compressed file revision tracking.** Full revision history and unified diffing for local Knowledge Base files stored in SQLite via a new `file_revisions` table (`diff_hunk` compressed with Brotli).
-- **Startup inline migration.** Existing loose `.md`, `.mmd`, and `.html` files in `<dataDir>/knowledge` are safely migrated into SQLite on database startup and cleaned from disk.
-- **Automated raw spool unlinking.** Hook spool files in `<dataDir>/journal/raw/*.jsonl` are automatically cleaned up after distillation (`journal_distill`).
-
-## 7.1.0 - Import / export of contexts (2026-10-31)
+## 7.2.0 (2026-11-10)
 
 ### Added
 
-- **`kontexta export <file>` / `kontexta import <file>`.** Back up or move your contexts (Knowledge Base and project files, with tags, favorites and project metadata) as a single JSON archive; a `.gz` suffix compresses it. Export can be filtered with `--project`, `--kb-only`, `--kind` and `--tag`. Import overwrites files that already exist at the same path, supports `--dry-run`, and writes through the normal file pipeline so indexing, git and sync still apply.
+- **Self-contained Knowledge Base storage.** Stores your Knowledge Base safely in Kontexta's local database with compressed revision history, while project files stay in their folders.
+- **Automatic startup cleanup.** Migrates loose Knowledge Base files and cleans temporary journal logs automatically.
 
-## 7.0.0 - Brains: one storage architecture, optional remote (2026-10-30)
-
-Everything Kontexta knows about you is now one thing, your **brain**. It lives on your machine as markdown files and SQLite, and you may connect it to a **remote** that holds a durable copy and syncs your machines. One architecture, no separate "local mode".
+## 7.1.0 (2026-10-31)
 
 ### Added
 
-- **Brains and the relay.** `kontexta-relay` (`npx kontexta-relay`, the `kontexta-relay` Docker image, or `docker-compose.relay.yml`) hosts any number of fully separate brains on one server. For each brain it is the durable copy (nothing is ever pruned) and the sync engine between that user's machines. Teammates can share a server; nobody sees another brain.
-- **Share ids.** A brain is identified by a Kontexta-generated share id (52 characters, Crockford base32). Creating a brain needs the server's enrollment secret; joining one needs only its share id. The server stores only a peppered hash of it.
-- **`kontexta brain`** (`connect`, `status`, `share`, `machines`, `disconnect`, `push`, `pull`, `run`) and a **Brain page** in the web app. `connect` creates or joins a brain; `brain machines remove` revokes a lost machine.
-- **End-to-end encryption.** Op payloads are AES-256-GCM envelopes (bound to gid, kind and origin) encrypted on the machine with a key derived from the share id (HKDF-SHA256). The machine sends the relay only a derived routing id, so the relay never sees the share id, the key, or any content, and refuses plaintext payloads. Old ciphertext that fails to authenticate stops the pull instead of being skipped.
-- **Journal union merge.** Daily journal files merge as the sorted union of their timestamped entries when two machines write the same day (including two machines that each created the file), so they never produce conflicts.
-- **Snapshot bootstrap.** A new or replacement machine pulls the brain's current state instead of replaying its history. A machine that already has content keeps matching files and forks a conflict copy where it differs.
-- **Sync loop everywhere.** The web app and the MCP server start the loop at boot (dormant until connected); `kontexta brain run` runs it in the foreground.
-- **`admin_overview`** reports a `brain` block (connected, name, remote, pending, skipped).
-- **Migrations 016 to 019:** per-record, per-kind-family versions (`gid_versions`), `sync_skipped_ops`, the brain settings and a machine secret.
+- **Export and import backups.** Save or restore your Knowledge Base and projects as a single portable archive, with optional compression and filters.
+
+## 7.0.0 (2026-10-30)
+
+### Added
+
+- **Private multi-device Brain Sync.** Connect multiple computers to an optional sync server with end-to-end encryption so only your devices can read your notes.
+- **Share IDs & device management.** Pair new devices with a Share ID, inspect sync status, and revoke lost machines from the Brain & Sync page.
+- **Automatic journal merging & snapshot setup.** Daily logs from multiple devices combine cleanly without conflicts, and new machines sync quickly.
 
 ### Fixed
 
-- **Conflicts converge, and nobody loses an edit.** Each machine sends the version it had seen when it made the edit (captured at enqueue time, per record and kind family), so edits on top of everything pulled are accepted. The losing machine keeps its file and gets a conflict copy of the winner, conflict-flagged deletes are never applied, and every resolution (including keep-server) is pushed.
-- **Remote files match by id, never by path.** Two machines creating the same path produce a path conflict instead of swapping content.
-- **Tags are full state.** `tag.add` and `tag.remove` became one `tag.set` carrying the file's full tag list, tags set at file creation replicate, and a tag change no longer causes a false content conflict.
-- **Ops use global ids.** Tags, favorites, journal metadata, calendar events and links, and project links are resolved by gid; before, they could attach to an unrelated record with the same local id on another machine.
-- **A failing remote op no longer blocks sync.** It is recorded in `sync_skipped_ops` and skipped (retried five times first, unless it can never apply). Malformed ops still stop the pull, and a mid-page failure keeps the progress already made.
-- **Keep-mine, keep-both and merged use the file's current content,** and conflict diffs are only computed for one conflict at a time and are capped.
-- **The watcher never syncs conflict copies,** and files in project repos never sync.
+- **Conflict-safe multi-device editing.** Keeps both versions when two devices edit the same note offline and prevents failing updates from blocking sync.
 
 ### Security
 
-- **The relay is blind.** It stores ciphertext only (see End-to-end encryption). It still sees record ids, op kinds, origin machine ids, timing and sizes. `POST /brains/join` now takes `route_id` instead of the share id, and `GET /brains/snapshot/index` is gone because the relay can no longer read content hashes.
-- **Remote ops cannot write outside the data directory.** Paths travel relative to the data directory and are resolved against each machine's own; folder ops cannot target the data directory itself.
-- **The relay authenticates everything per brain.** Every query is scoped to the brain its token belongs to, `POST /ops` rejects ops whose `origin` is not the authenticated machine, and the server refuses to start on the default pepper when bound beyond loopback. The compose file publishes on `127.0.0.1` by default.
+- **End-to-end encrypted sync.** Notes are encrypted on your device before leaving it, and every sync server request is authenticated per brain.
 
 ### Breaking
 
-- `kontexta endpoint` is removed; use `kontexta brain`. The server package is renamed from `kontexta-storage-server` to `kontexta-relay`, the compose file to `docker-compose.relay.yml`, and its environment variables to `KXTA_RELAY_*`.
-- Op payloads changed shape (relative paths, `project_gid`, `entity_gid`, `tag.set`). The server schema changed and its database is not migrated: start a fresh one. Upgrade all machines and the server together.
-- Files outside the data directory (project-repo files) are never synced; only the knowledge base is.
+- **New sync setup required.** Replaced the old endpoint command and server format with the new Brain Sync server; upgrade all connected devices together.
+- **Knowledge Base only sync.** Project repository files stay local and are never uploaded during Brain Sync.
 
 ### Removed
 
-- **Git remote sync is gone.** The legacy mechanism that pushed/pulled the whole knowledge-base vault to a configured Git remote has been decommissioned. It performed repo-level working-tree merges, which produced merge conflicts inside the SQLite database file, broke fine-grained relationship mapping (tags, calendar entities, journal metadata), required per-remote credentials, and ran a second, competing conflict regime alongside the app's own. Removing it isolates Git strictly to **local** history tracking.
-  - **Core:** `syncGlobalVault`, `getGlobalRemote`, `setGlobalRemote`, and the `SyncStage` type (plus their now-dead helpers) are removed from `kxta-core` and no longer exported.
-  - **Dashboard:** the Sync popover, the sync status bar, the `useSyncStatus` hook, the sync event bus, and the `broadcastSync` WebSocket event are removed, along with the `/api/git/sync-all`, `/api/git/remote`, and per-project `/api/projects/[id]/sync` routes and the `remote_url` field on projects.
-  - **MCP tool removed:** `admin_commit_backup` is no longer registered; calling it returns tool-not-found.
+- **Legacy Git remote vault sync.** Removed full-vault Git remote sync in favor of encrypted Brain Sync, while keeping local version history and rollback intact.
 
-### Retained
-
-- **Local Git history & rollback stay intact.** `commitFile`, `commitDelete`, `getHistory`, `getDiff`, and `restoreVersion` (and the dashboard's history/restore UI built on them) are unchanged — the local Git repo is now used purely for local commit history, point-in-time diffs, and version rollbacks, with no remote attached.
-
-### Notes
-
-- This is a breaking change for anyone who relied on pushing the vault to a Git remote. Multi-device sync is being replaced by a new asynchronous, operation-based local-first storage module (machine identity + global IDs, an operation outbox, short-polling sync against a dedicated storage server, and a Conflict Manager). See the storage-module plan for details.
-
-## 6.1.2 - Skill-bridge rules carry the workflow rules and their own refresh command (2026-10-14)
+## 6.1.2 (2026-10-14)
 
 ### Changed
 
-- **Rules version 3.3.0.** Existing rules blocks are reported as outdated; refresh them with `admin_onboard_agent`, or `kxta.py rules --write` for skill-bridge blocks.
-- **The skill-bridge block now includes the core workflow rules.** `kxta.py rules --write` adds the session-start greeting, KB-write, search-before-read, Hands-timing and journal rules (adapted for the bridge) and links to `KONTEXTA.md`, so agents on the bridge follow the same workflow as native MCP agents instead of only seeing a tool list.
-- **Refresh nudges quote the right command.** The block records the command that wrote it (`<!-- kontexta:refresh ... -->`), and the session context and `projects_register` quote it instead of a fixed user-wide `python3` path. Project installs (`--project`) and Windows (`python`) now get a command that works. `checkAgentRulesStatus` reports it as `refreshCommand`; older blocks fall back to the previous default.
-- Project installs record the script path relative to the project root, so a committed block works for everyone on the team.
+- **More complete setup rules for restricted environments.** Updated the script-based rules bridge so AI assistants follow the same safe note and journal workflows everywhere.
 
-## 6.1.1 - Agent skill for clients that block MCP (2026-10-14)
+## 6.1.1 (2026-10-14)
 
 ### Added
 
-- **`skills/kontexta` agent skill.** A dependency-free Python bridge (`kxta.py`) that exposes every kxta tool through the agent's shell, for managed installs where user-added MCP servers are blocked. One background daemon per project keeps the server alive between calls and listens on a loopback TCP port guarded by a per-daemon token, so it runs on macOS, Linux and Windows.
-- **`kontexta skill install [--project] [--force]`.** Installs the skill into `~/.claude/skills` (or `.claude/skills` with `--project`). The skill ships inside the published `kontexta` package. Unknown flags are rejected, and `--force` copies to a staging folder first so a failed copy cannot remove a working install.
-- **`kxta.py rules [--write [file]]`.** Writes a light, versioned block (bridge-prefix line plus the tool list) into `CLAUDE.md`. It uses the same `kontexta:rules` marker as the server's block, so it is replaced in place on re-run and never duplicated.
+- **Shell skill bridge for locked-down editors.** Lets AI coding tools use Kontexta even when custom MCP servers are blocked by policy.
 
-### Changed
-
-- **Rules-version nudges understand the skill block.** A skill-bridge block that predates the current `rulesVersion` is reported as outdated like any other, but the session context and `projects_register` now tell you to re-run `kxta.py rules --write` instead of `admin_onboard_agent`. `checkAgentRulesStatus` reports a `flavor` field for these blocks.
-
-## 6.1.0 - Journal topic-shift detection and event triage (2026-10-05)
+## 6.1.0 (2026-10-05)
 
 ### Added
 
-- **Topic-shift detection in journals.** A typed prompt that is semantically far from the previous two prompts in the same session now starts a new task, so one long session no longer becomes one giant journal entry. It uses a small on-device sentence-embedding model (`all-MiniLM-L6-v2`, int8), bundled in `kontexta-reranker-model` 1.1.0, with no network call. The last prompts per session are remembered between distill runs, so a shift on a batch boundary is still caught. Measured on 109 hand-labelled prompt pairs from real journals: precision 0.63, recall 0.77, cross-validated F1 about 0.7 (the keyword rules it replaces scored 0.23). Tune sensitivity with `journal.distillation.decision_engine.pivot_threshold` (default 0.16; lower splits less).
-- **Event triage by what a command does.** Shell commands are graded 0 to 4 from their parsed structure (read-only, changes files, commit or push, release or deploy), ignoring heredoc bodies, quoted strings and PR text. Read-only commands are listed as one `read-only, not listed` line in journal entries instead of one line each (44% of shell events in a real journal).
-- **The `decision_engine` switches now work.** `enabled`, `event_triage`, `topic_pivot_detection` and `task_categorization` under `journal.distillation.decision_engine` were declared in 6.0.0 but never read. They are read from `kontexta.json` now.
+- **Automatic topic splitting in journals.** Detects when your conversation switches to a new topic on-device and starts a clean journal task automatically.
+- **Cleaner command logs.** Groups repetitive read-only shell commands instead of cluttering journal notes.
 
 ### Changed
 
-- **Removed the keyword-based pivot detector and text-matching triage grader added in 6.0.0.** Neither was connected to the distiller. On real journals the grader marked 11% of events "high signal", mostly wrongly, because it matched words inside heredocs and PR bodies.
-- `kontexta-reranker-model` 1.1.0 carries both models; a workflow now verifies the pinned weights on CI whenever the package changes.
+- **More accurate journal summaries.** Replaced noisy keyword guessing with smarter local event filtering.
 
-### Notes
-
-- The 6.0.0 notes were corrected: topic-shift detection was not active in 6.0.0 (it arrives here), and the search sufficiency verdict is a placeholder.
-- Pivots are detected between typed prompts, so a session of pure tool calls is never split. The model is English-trained, and the threshold was tuned on one user's journals.
-- Task categories remain keyword-based.
-
-## 6.0.0 — Smart Search & Journal Improvements (2026-10-05)
+## 6.0.0 (2026-10-05)
 
 ### Added
 
-- **Smarter search ranking:** Search matches are now automatically re-ordered using a built-in local AI model to surface the most relevant notes and documents first.
-- **Sufficiency verdict (placeholder):** `files_search` with `include_bodies` now returns a `sufficiency` field. The verdict is not model-based yet and always reports satisfied.
-
-- **Reranker model bundled:** the search reranker weights now ship in the `kontexta-reranker-model` npm package (a dependency of `kontexta` and `kontexta-mcp`) and in the Docker image, so nothing is downloaded from Hugging Face at runtime. Previously a corporate proxy blocking the HF CDN silently disabled reranking on every search.
+- **Smarter search ranking with bundled AI.** Re-ranks search matches offline so the best notes rise to the top without external downloads.
 
 ### Changed
 
-- **Compact agent rules stub and `KONTEXTA.md` reference:** the block injected into `CLAUDE.md` / `GEMINI.md` / `AGENTS.md` / `.cursor` / `.clinerules` is now a ~37-line stub that links to `KONTEXTA.md`, written at the project root with the full rules, tool routing matrix, KI workflow and content classes. Per-turn token cost drops from about 190 lines to 37. (Ported from the unreleased 5.2.1, which a force-push had dropped.)
-- **Strict KB folder structure in the rules:** agents are told to use `html/`, `mermaid/`, `journal/`, `knowledge/dictionary/` and `knowledge/notes/`, and never to write context artifacts into the project repo.
-- **`admin_get_profile` in the core constraints** of the stub, for reading the user's role, preferences and goals.
-- **Task categories in journals:** Distilled journal tasks now carry a category (debugging, refactoring, infra, feature work, research, docs), assigned by keyword matching.
+- **Lighter AI assistant instructions.** Replaced lengthy prompt instructions with a concise summary and reference guide to save context space.
+- **Automatic task categorization.** Labels journal work by type such as debugging, refactoring, docs, or feature work.
 
 ### Fixed
 
-- **`system1.cache_dir` ignored:** the configured model cache folder was resolved against the working directory in the wrong order.
-- **Topic-pivot detection:** confidence is no longer inverted when the model says "no pivot"; domain keywords match on word boundaries (so "decision" no longer counts as CI); project filtering matches whole path segments and handles Windows paths.
-- **Event triage:** read-only commands like `cat build.log` are graded as noise.
-- **Decision engine:** the timeout timer is cleared after each call; sufficiency checks no longer send the excerpts twice.
-- **Model cache:** falls back to `os.homedir()` when `HOME` is unset.
-- **Docker image and web bundle ship `rules-reference.md`:** without it `KONTEXTA.md` would silently never be written inside the container.
-- **Search results too large for agents:** `files_search` with `include_bodies` now defaults to a 12,000-token budget (was 50,000), which fit under typical MCP client output limits. The agent rules now tell agents to search without bodies first and read the top hit.
-- **Protected root folders:** Fixed an issue where top-level knowledge base folders could be accidentally deleted from the web dashboard.
+- **Reliable model caching & folder protection.** Fixed model folder lookups and prevented accidental deletion of top-level Knowledge Base folders.
 
 ### Breaking
 
-- **MCP tool names renamed from dot-notation to underscore-notation.** All 58 tools now use `_` instead of `.` (e.g. `files.search` → `files_search`, `calendar.events.list` → `calendar_events_list`). Dotted names are gone from the server; calling one returns tool-not-found. Rationale: many agent clients and LLM function-calling APIs reject `.` in tool names.
-- **Journal pattern classifiers** keep dotted (5.0.0-5.x) and pre-5.0.0 names in `packages/core/src/journal/patterns/tool-classes.ts` so historical journal entries still classify.
-- **`rulesVersion` 3.1.0 → 3.2.0:** existing projects re-onboard via `admin_onboard_agent` so the agent rules block (CLAUDE.md / AGENTS.md / GEMINI.md / .clinerules) is rewritten with the new names.
+- **Standardized AI tool names.** Updated all 58 assistant tool names to use underscores instead of dots for wider compatibility; re-onboard projects to refresh rules.
 
-## 5.2.0 — MCP installer, Antigravity & Hermes hooks, journals in the KB (2026-09-30)
+## 5.2.0 (2026-09-30)
 
 ### Added
 
-- **MCP installer:** `kontexta connect` and a Connect MCP control (Agents tab, first-run wizard) register the `kxta` server in Claude Code, Claude Desktop, Cursor, Gemini, Cline, Continue, Hermes, Codex and Copilot CLI, with an optional tool-approval level (`safe` / `all`) where the agent supports a config allowlist.
-- **Hooks for Antigravity and Hermes.**
-- **Repo-write guard:** kxta tools no longer create, edit or move files in a project repo.
+- **One-step AI assistant setup.** Automatically registers Kontexta across major coding assistants and installs session hooks for Antigravity and Hermes.
+- **Project repo protection.** Ensures assistant tools only edit Knowledge Base notes and leave project source files untouched.
 
 ### Changed
 
-- Journal task files are indexed in the knowledge base instead of under a project.
+- **Unified journal indexing.** Organizes journal entries inside your Knowledge Base for easier browsing.
+
+## 5.1.3 (2026-09-30)
 
 ### Fixed
 
-- Codex shell commands were never captured (matcher and adapter); Copilot hooks now write the documented `bash`/`powershell` keys.
-- Profile no longer duplicates `# Profile` on save; saving no longer leaves the editor "unsaved"; the discard prompt is an in-app dialog.
-- Git sync popup is no longer hidden behind the breadcrumb bar.
+- **Polished settings, mobile header, and guides.** Fixed config errors for unregistered work, improved small-screen header spacing, and made setup examples clearer.
 
-## 5.1.3 — Hands & Journal config 404 fix, responsive top bar, generic profiles (2026-09-30)
-
-### Fixed
-
-- **Hands Tools & Journal Config 404 for diskless/unregistered projects**: Handled `path: null` gracefully in `/api/projects/[id]/hands-config` and `/api/projects/[id]/journal-config` so projects like "Default (unregistered work)" do not error with HTTP 404. Filtered project pickers to disk-backed projects and reset stale errors on switch.
-- **Top bar search overlap on small viewports**: Made header responsive with `overflow-hidden`, collapsible search bar on mobile screens, and scaled action buttons.
-- **Generic profile placeholders**: Replaced personal/private domain examples with generic software engineering placeholders across profile editor, git wizard, and first-run wizard.
-- **Git Sync PAT & Auth hints**: Added visual format guidance and token security clarification for Git remote configuration in the sync popover.
-
-## 5.1.2 — First-run wizard streamline & onboarding fixes (2026-09-30)
+## 5.1.2 (2026-09-30)
 
 ### Changed
 
-- **Streamline first-run wizard:** The first-run wizard now completes at Step 3 ("Set Up Your Profile") with a "Finish & Launch" button. Step 4 ("Onboard an Agent") was removed from the initial setup flow since projects have not yet been registered during fresh install; onboarding is performed per-project later (e.g. via `admin.onboard_agent` or in project settings).
+- **Shorter first-run setup.** Streamlined onboarding to finish cleanly right after creating your profile.
 
 ### Fixed
 
-- **Knowledge Base onboarding in `/api/projects/onboard`:** When `project_id` is omitted or null (Knowledge Base mode), the endpoint now scaffolds agent context rules (e.g. `ANTIGRAVITY.md`, `GEMINI.md`) into the Knowledge Base root directory (`join(DATA_DIR, "knowledge")`) instead of rejecting the request.
-- **Wizard error display:** Added explicit JSON error extraction on onboard requests to surface actual server errors.
+- **Smoother Knowledge Base rule setup.** Fixed errors and clearer error messages when onboarding Knowledge Base folders.
 
-## 5.1.1 — Profile save fix (2026-09-29)
+## 5.1.1 (2026-09-29)
 
 ### Fixed
 
-- **"Failed to save profile" in the first-run wizard.** The wizard's profile step (step 3) only collected six fields but the `PUT /api/profile` endpoint introduced in 4.6.0 required all eight — silently rejecting the request with a `400` that surfaced as the generic error string. The two missing fields (`sessionCodingStyle`, `teamMembersAndRoles`) are now present in the wizard form, and the error banner now shows the actual server error message rather than always displaying the fallback string.
-- **`PUT /api/profile` accepts partial `sections` payloads.** When a client sends only a subset of profile fields, the endpoint now merges the provided values with the existing saved profile instead of rejecting the request. This preserves data that the caller did not intend to touch and makes partial updates safe to issue from any surface. A `sections` object is also now included in both the `GET` and `PUT` responses so clients can read back parsed field values without needing to re-parse the raw markdown.
-- **`parseProfileSections` added to `kxta-core`.** New exported utility (`parseProfileSections(content: string): ProfileSections`) parses a profile markdown document back into a typed `ProfileSections` record. Used internally by the API and available to any future surface that needs structured field access.
+- **Reliable profile saving.** Fixed a validation error when saving your profile from the first-run wizard and allowed partial profile updates.
 
-## 5.1.0 — Agent hooks
+## 5.1.0
 
-- Hooks capture your prompts, agent replies and shell commands into the journal for Claude Code, Gemini CLI, Codex CLI, Copilot CLI, Cursor, Windsurf, Cline and OpenCode (`docs/HOOKS.md`). All agents start disabled (new `agents` table, migration 010); enabling one installs its hooks.
-- `kontexta hooks …` CLI, a first-run wizard and Configure → AGENTS tab in the dashboard, and `admin.onboard_agent({hooks: true})`. Still 58 tools.
-- Journal entries keep notes, commits, conversation and shell commands instead of "No file activity" stubs; later distill runs stay in the same task, and branchless work is filed as `task-<HHMM>-<topic>` (UTC) instead of `task-orphan`.
-- `rulesVersion` 3.0.0 → 3.1.0: existing projects re-onboard via `admin.onboard_agent`.
-- The old dark theme is removed; Blueprint is now Dark.
-- Onboarding an agent from the dashboard now clears the "agent rules outdated" alert without a page refresh.
+### Added
 
-## 5.0.0 — MCP tool surface consolidation (breaking)
+- **Automatic session journaling.** Captures prompts, replies, and shell activity into daily journals across supported AI coding tools.
+- **Agent controls & updated Dark theme.** Manage agent integrations in the web app and enjoy Blueprint as the unified Dark theme.
 
-Glama flagged the 71-tool surface as too large for agents to navigate reliably. This release collapses 13 tools into their siblings via mode/kind/union parameters — no aliases, no backward compatibility. Existing agent context files re-onboard automatically on next `admin.onboard_agent` call (triggered by the `rulesVersion` bump to 3.0.0).
+## 5.0.0
 
 ### Breaking
 
-- **Tool count 71 → 58 (13 removed).** Every removed name is gone from the server; calling it returns tool-not-found.
-- **Read family unified.** `files.read_many`, `files.read_by_path`, `files.read_section`, `files.read_lines` are gone. `files.read` now accepts `id` (single), `path` (by absolute path), `ids` (batch, ≤200), and the partial-read modifiers `section` / `lines` (mutually exclusive, require a single-file identifier). `files.read_outline` is unchanged — its headings-only shape didn't fit the merge.
-- **Bulk file ops folded into their singular siblings.** `files.create_many` → `files.create({ files: [...] })` (single-element array = one-file case, same per-item error isolation as before). `files.delete_many` → `files.delete({ ids: [...] })`.
-- **Section edits folded into `files.update`.** `files.update_section` is gone; pass `section` to `files.update` for a surgical single-heading rewrite, omit it for full-body replacement.
-- **Search variants folded into `files.search`.** `files.bundle_search` is gone; pass `include_bodies: true` (plus optional `format` / `max_tokens`) to `files.search` for the same token-budgeted prompt-ready bundle. `files.grep` is gone; pass `file_id` to `files.regex_search` to scope to one known file instead of scanning the whole vault.
-- **Journal write tools merged into `journal.write`.** `journal.append`, `journal.note`, and `journal.intent` are gone. Call `journal.write({ kind: "append" | "note" | "intent", ... })` — required fields depend on `kind` (`text` for append/note, `summary` for intent).
-- **Hands schema folded into `hands.list`.** `hands.describe_schema` is gone; pass `schema: true` to `hands.list` for the `kontexta.json` authoring reference instead of the registered-hands enumeration.
-- **Discovery snapshots merged into `admin.overview`.** `admin.stats` and `admin.whats_new` are gone; call `admin.overview({ mode: "stats" | "whats_new", ... })`. `mode: "whats_new"` requires `since`.
-- **Journal pattern classifiers and Smithery annotations updated** for every new/removed tool name; legacy 4.7.x names stay in `packages/core/src/journal/patterns/tool-classes.ts`'s legacy blocks so historical journal entries still classify correctly.
-- **Rules-block routing matrix, `apps/mcp/README.md`, `docs/MCP.md`, and `README.md` rewritten** to reference only the current 58-tool surface — no stale tool names in agent-facing docs.
+- **Simpler 58-tool AI surface.** Consolidated overlapping assistant tools into fewer, clearer commands; re-onboard existing projects to refresh agent rules.
 
 ## 4.7.2 — Bugfix follow-up to the dot-notation rename
 
