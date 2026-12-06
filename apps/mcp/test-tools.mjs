@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 // resolve() then prepends the current drive, yielding "D:\D:\...".
 const REPO = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const SERVER = join(REPO, "apps/mcp/dist/index.js");
+const { buildLinePreFilter } = await import(new URL("./dist/re2-compat.js", import.meta.url));
 
 // Use a fresh temp dataDir so we don't pollute the user's KB.
 const DATA_DIR = mkdtempSync(join(tmpdir(), "kontexta-test-"));
@@ -885,6 +886,16 @@ function assert(cond, msg) {
     assert(delA.success === true, "expected success");
     const delB = await call("calendar_entities_delete", { id: calEntityB.entity.id });
     assert(typeof delB.deleted_links === "number", "missing deleted_links");
+  });
+
+  await test("buildLinePreFilter guards cross-line tokens and accepts plain line patterns", async () => {
+    assert(buildLinePreFilter("alpha[^q]*omega") === null, "expected negated class to skip prefilter");
+    assert(buildLinePreFilter("foo\\s+bar") === null, "expected \\s to skip prefilter");
+    assert(buildLinePreFilter("foo(?!bar)") === null, "expected lookaround to skip prefilter");
+    const ok = buildLinePreFilter("fact_[a-z]+", true);
+    assert(ok instanceof RegExp && ok.flags.includes("m") && ok.flags.includes("i"), "expected multiline+i regex");
+    const r = await call("files_regex_search", { pattern: "auth|checklist", case_insensitive: true });
+    assert(Array.isArray(r.hits) && r.hits.length >= 1, "expected regex search hits");
   });
 
   // ---- Cleanup ----

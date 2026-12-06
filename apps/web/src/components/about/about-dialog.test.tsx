@@ -38,12 +38,18 @@ const SAMPLE_ABOUT = {
     {
       version: "8.2.1",
       date: "2026-12-06",
-      raw: "",
+      raw: "## 8.2.1 (2026-12-06)\n\n### Fixed\n- Normalized path.join assertions.",
       groups: [
         {
           category: "Fixed",
           items: [
             { title: "Windows CI path separator", body: "Normalized path.join assertions.", raw: "" },
+          ],
+        },
+        {
+          category: "Breaking",
+          items: [
+            { title: "Dropped Node 20", body: "Requires Node >= 22.5.", raw: "" },
           ],
         },
       ],
@@ -72,7 +78,7 @@ describe("AboutDialog", () => {
     expect(screen.getByText(/Showing 2 of 30 releases/i)).toBeTruthy();
   });
 
-  it("switches releases from the sidebar and supports search + category filters", async () => {
+  it("switches releases from the sidebar and supports search + category filters (including Breaking)", async () => {
     render(<AboutDialog open onClose={() => {}} />);
     await waitFor(() => expect(screen.getByText("Release v8.2.3")).toBeTruthy());
 
@@ -84,6 +90,9 @@ describe("AboutDialog", () => {
     expect(screen.getByText("Windows CI path separator")).toBeTruthy();
     expect(screen.queryByText("Two-pane Release Notes UI")).toBeNull();
 
+    fireEvent.click(screen.getByRole("button", { name: "Breaking" }));
+    expect(screen.getByText("Dropped Node 20")).toBeTruthy();
+
     fireEvent.change(screen.getByLabelText("Search changelog"), { target: { value: "json_each" } });
     expect(screen.getByText(/No changelog entries match your filter/i)).toBeTruthy();
 
@@ -91,7 +100,23 @@ describe("AboutDialog", () => {
     expect(screen.getByText("SQLite json_each queries")).toBeTruthy();
   });
 
-  it("copies the installed version when Copy version is clicked", async () => {
+  it("shows honest error state on failed fetch and recovers on Retry", async () => {
+    let calls = 0;
+    global.fetch = vi.fn(async () => {
+      calls++;
+      if (calls === 1) return { ok: false, status: 500, json: async () => ({}) };
+      return { ok: true, json: async () => SAMPLE_ABOUT };
+    }) as any;
+
+    render(<AboutDialog open onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("HTTP 500"));
+    expect(screen.queryByText(/No local changelog found/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("Release v8.2.3")).toBeTruthy());
+  });
+
+  it("copies the installed version and release notes on click", async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     render(<AboutDialog open onClose={() => {}} />);
@@ -99,5 +124,9 @@ describe("AboutDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Copy version" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("8.2.3"));
+
+    fireEvent.click(screen.getByRole("tab", { name: /v8\.2\.1/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy notes for v8.2.1" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(SAMPLE_ABOUT.releases[1].raw));
   });
 });

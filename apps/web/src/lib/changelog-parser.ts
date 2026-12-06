@@ -23,16 +23,49 @@ export interface ParsedChangelog {
 
 function splitLeadTitle(rawText: string): ChangelogItem {
   const trimmed = rawText.trim();
-  const boldMatch = /^\*\*([^*]+?)\*\*\s*(?:[.—–:-]\s*)?(.*)$/.exec(trimmed);
-  if (boldMatch) {
-    const rawTitle = boldMatch[1].trim().replace(/\.+$/, "").trim();
-    const rest = boldMatch[2].trim();
+  const boldMatch = /^\*\*([^*]+?)\*\*(.*)$/.exec(trimmed);
+  if (!boldMatch) {
+    return { title: null, body: trimmed, raw: trimmed };
+  }
+
+  const inside = boldMatch[1].trim();
+  const after = boldMatch[2];
+
+  // Mid-sentence comma clause (e.g. `**Foo,** and bar...`) stays intact.
+  if (inside.endsWith(",")) {
+    return { title: null, body: trimmed, raw: trimmed };
+  }
+
+  // Punctuated lead-in (`**Title.** Rest` or `**Title:** rest`) splits cleanly.
+  if (inside.endsWith(".") || inside.endsWith(":")) {
+    const cleanTitle = inside.replace(/[.:]+$/, "").trim();
     return {
-      title: rawTitle || null,
-      body: rest || rawTitle,
+      title: cleanTitle || null,
+      body: after.trim(),
       raw: trimmed,
     };
   }
+
+  // Explicit delimiter after bold (`**Title** — Rest` / `**Title**: Rest` / `**Title** - Rest`).
+  const sepMatch = /^(?:\s*[—–:]|\s+-)\s*(.+)$/.exec(after);
+  if (sepMatch) {
+    return {
+      title: inside || null,
+      body: sepMatch[1].trim(),
+      raw: trimmed,
+    };
+  }
+
+  // Standalone bold item with nothing after it.
+  if (after.trim() === "") {
+    return {
+      title: inside || null,
+      body: "",
+      raw: trimmed,
+    };
+  }
+
+  // Mid-sentence bold subject (e.g. ``**`tool`** reports ...``) stays intact.
   return {
     title: null,
     body: trimmed,

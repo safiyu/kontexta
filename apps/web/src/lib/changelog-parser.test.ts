@@ -51,6 +51,41 @@ describe("parseChangelog", () => {
     expect(parsed.releases.map((r) => r.version)).toEqual(["3.0.0", "2.0.0"]);
   });
 
+  it("handles mid-sentence bold cleanly without breaking sentences, while splitting valid lead-ins", () => {
+    const md = `## 7.0.0 (2026-11-01)
+
+### Fixed
+
+- **The watcher never syncs conflict copies,** and files in project repos never sync.
+- **\`admin_overview\`** reports a \`brain\` block on status calls.
+- **Migrations 016 to 019:** per-record, per-kind-family versions.
+- **Standalone header**
+- **Dashed title** — detailed explanation here.
+`;
+    const parsed = parseChangelog(md, 10);
+    const items = parsed.releases[0].groups[0].items;
+    expect(items[0]).toMatchObject({
+      title: null,
+      body: "**The watcher never syncs conflict copies,** and files in project repos never sync.",
+    });
+    expect(items[1]).toMatchObject({
+      title: null,
+      body: "**`admin_overview`** reports a `brain` block on status calls.",
+    });
+    expect(items[2]).toMatchObject({
+      title: "Migrations 016 to 019",
+      body: "per-record, per-kind-family versions.",
+    });
+    expect(items[3]).toMatchObject({
+      title: "Standalone header",
+      body: "",
+    });
+    expect(items[4]).toMatchObject({
+      title: "Dashed title",
+      body: "detailed explanation here.",
+    });
+  });
+
   it("handles empty input cleanly", () => {
     expect(parseChangelog("")).toEqual({ releases: [], totalReleases: 0 });
   });

@@ -234,11 +234,10 @@ export async function ensureChunksAndEmbeddings(
   const maxEmbed = Math.max(0, opts.maxEmbed ?? 200);
   const batchSize = Math.max(1, opts.batchSize ?? 16);
 
-  // Step A: chunk any files missing from file_chunks
+  // Step A: chunk any files missing from file_chunks (select metadata only, then fetch bodies per batch)
   let unchunkedSql = `
-    SELECT f.id, f.title, f.path, COALESCE(f.content, fts.content) AS body
+    SELECT f.id, f.title, f.path
     FROM files f
-    LEFT JOIN fts_index fts ON fts.rowid = f.id
     WHERE NOT EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
   `;
   const unchunkedParams: any[] = [];
@@ -252,16 +251,28 @@ export async function ensureChunksAndEmbeddings(
     id: number;
     title: string;
     path: string;
-    body: string | null;
   }>;
 
   const CHUNK_TXN_BATCH = 100;
+  const fetchBodiesStmt = db.prepare(
+    `SELECT f.id, COALESCE(f.content, fts.content) AS body
+     FROM files f
+     LEFT JOIN fts_index fts ON fts.rowid = f.id
+     WHERE f.id IN (SELECT value FROM json_each(?))`
+  );
   let chunkedFiles = 0;
   for (let start = 0; start < unchunked.length; start += CHUNK_TXN_BATCH) {
     const slice = unchunked.slice(start, start + CHUNK_TXN_BATCH);
+    const bodyRows = fetchBodiesStmt.all(JSON.stringify(slice.map((s) => s.id))) as Array<{
+      id: number;
+      body: string | null;
+    }>;
+    const bodyById = new Map<number, string | null>();
+    for (const r of bodyRows) bodyById.set(r.id, r.body);
+
     const resolved: Array<{ id: number; title: string; body: string }> = [];
     for (const f of slice) {
-      let body = f.body;
+      let body = bodyById.get(f.id) ?? null;
       if (typeof body !== "string") {
         if (f.path && existsSync(f.path)) {
           try {

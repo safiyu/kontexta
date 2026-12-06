@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, ExternalLink, Search, Sparkles, Tag, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AlertTriangle, Check, Copy, ExternalLink, RotateCw, Search, Sparkles, X } from "lucide-react";
 import type { ChangelogGroup, ChangelogItem, ChangelogRelease } from "@/lib/changelog-parser";
 import { MarkdownViewer } from "../content/markdown-viewer";
 import { AnimatedLogo } from "../layout/animated-logo";
@@ -29,13 +29,14 @@ interface AboutData {
   links?: AboutLinks;
 }
 
-type CategoryFilter = "all" | "Added" | "Changed" | "Fixed";
+type CategoryFilter = "all" | "Added" | "Changed" | "Fixed" | "Breaking";
 
 const CATEGORY_FILTERS: { id: CategoryFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "Added", label: "Added" },
   { id: "Changed", label: "Changed" },
   { id: "Fixed", label: "Fixed" },
+  { id: "Breaking", label: "Breaking" },
 ];
 
 const DEFAULT_LINKS: AboutLinks = {
@@ -52,14 +53,34 @@ function categoryBadgeClass(category: string): string {
   if (c === "fixed") {
     return "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300";
   }
-  if (c === "security" || c === "removed" || c === "deprecated") {
-    return "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300";
+  if (c === "breaking") {
+    return "border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300";
   }
-  return "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--accent)]";
+  if (c === "security" || c === "removed" || c === "deprecated") {
+    return "border-orange-500/35 bg-orange-500/10 text-orange-700 dark:text-orange-300";
+  }
+  if (c === "changed" || c === "improved" || c === "updated") {
+    return "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--accent)]";
+  }
+  return "border-[var(--border)] bg-[var(--bg-tertiary)]/70 text-[var(--text-primary)]";
 }
 
 function releaseItemCount(r: ChangelogRelease): number {
   return r.groups.reduce((acc, g) => acc + g.items.length, 0);
+}
+
+function formatReleaseForCopy(r: ChangelogRelease): string {
+  if (r.raw && r.raw.trim()) return r.raw;
+  const heading = r.date ? `## ${r.version} (${r.date})` : `## ${r.version}`;
+  const body = r.groups
+    .map((g) => {
+      const lines = g.items.map((it) =>
+        it.title ? `- **${it.title}.** ${it.body}`.trim() : `- ${it.body}`
+      );
+      return `### ${g.category}\n\n${lines.join("\n")}`;
+    })
+    .join("\n\n");
+  return `${heading}\n\n${body}`;
 }
 
 /**
@@ -153,36 +174,49 @@ function filterRelease(
 export function AboutDialog({ open, onClose }: AboutDialogProps) {
   const [data, setData] = useState<AboutData | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [copiedVersion, setCopiedVersion] = useState(false);
+  const [copiedRelease, setCopiedRelease] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const releaseCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const loadAbout = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    fetch("/api/about")
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((aboutData: AboutData) => {
+        setData(aboutData);
+        if (aboutData.releases && aboutData.releases.length > 0) {
+          const matchCurrent = aboutData.releases.find((r) => r.version === aboutData.version);
+          setSelectedVersion(matchCurrent ? matchCurrent.version : aboutData.releases[0].version);
+        }
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error && err.message ? err.message : "Request failed";
+        setError(msg);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  }, []);
 
   useEffect(() => {
-    if (open && !data) {
-      setLoading(true);
-      fetch("/api/about")
-        .then((res) => res.json())
-        .then((aboutData: AboutData) => {
-          setData(aboutData);
-          if (aboutData.releases && aboutData.releases.length > 0) {
-            const matchCurrent = aboutData.releases.find((r) => r.version === aboutData.version);
-            setSelectedVersion(matchCurrent ? matchCurrent.version : aboutData.releases[0].version);
-          }
-        })
-        .catch((error) => {
-          console.error("Failed to fetch about data:", error);
-        })
-        .finally(() => {
-          setLoading(false);
-        });
+    if (open && !data && !loading && !error) {
+      loadAbout();
     }
-  }, [open, data]);
+  }, [open, data, loading, error, loadAbout]);
 
   useEffect(() => {
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (releaseCopyTimerRef.current) clearTimeout(releaseCopyTimerRef.current);
     };
   }, []);
 
@@ -217,6 +251,17 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
       setCopiedVersion(true);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => setCopiedVersion(false), 1500);
+    } catch {
+      /* clipboard unavailable */
+    }
+  };
+
+  const handleCopyRelease = async (release: ChangelogRelease) => {
+    try {
+      await navigator.clipboard.writeText(formatReleaseForCopy(release));
+      setCopiedRelease(release.version);
+      if (releaseCopyTimerRef.current) clearTimeout(releaseCopyTimerRef.current);
+      releaseCopyTimerRef.current = setTimeout(() => setCopiedRelease(null), 1500);
     } catch {
       /* clipboard unavailable */
     }
@@ -392,7 +437,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
               </div>
 
               {totalReleases > releases.length && (
-                <div className="hidden md:block px-3 py-2 border-t border-[var(--border)] text-[11px] text-[var(--text-tertiary)] shrink-0">
+                <div className="block px-3 py-2 border-t border-[var(--border)] text-[11px] text-[var(--text-tertiary)] shrink-0">
                   Showing {releases.length} of {totalReleases} releases ·{" "}
                   <a
                     href={links.releases}
@@ -418,7 +463,45 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
               </div>
             )}
 
-            {!loading && releases.length > 0 && displayedReleases.length === 0 && (
+            {!loading && error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-6 text-center space-y-3"
+              >
+                <div className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                  <AlertTriangle className="w-4 h-4" aria-hidden />
+                </div>
+                <div>
+                  <p className="text-sm font-medium text-[var(--text-primary)]">
+                    Could not load release notes ({error}).
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+                    Retry the request or browse release history on GitHub.
+                  </p>
+                </div>
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={loadAbout}
+                    className="btn btn-sm inline-flex items-center gap-1.5"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" aria-hidden />
+                    <span>Retry</span>
+                  </button>
+                  <a
+                    href={links.releases}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-sm inline-flex items-center gap-1"
+                  >
+                    <span>GitHub Releases</span>
+                    <ExternalLink className="w-3 h-3 opacity-70" aria-hidden />
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {!loading && !error && releases.length > 0 && displayedReleases.length === 0 && (
               <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]/40 p-8 text-center">
                 <p className="text-sm font-medium text-[var(--text-primary)]">
                   No changelog entries match your filter.
@@ -439,7 +522,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
               </div>
             )}
 
-            {!loading && displayedReleases.length > 0 && (
+            {!loading && !error && displayedReleases.length > 0 && (
               <div className="space-y-8">
                 {isFiltering && (
                   <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--border)] text-xs text-[var(--text-tertiary)]">
@@ -467,6 +550,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
 
                 {displayedReleases.map((release) => {
                   const isCurrent = release.version === data?.version;
+                  const isReleaseCopied = copiedRelease === release.version;
                   return (
                     <section key={release.version} aria-label={`Release ${release.version}`} className="space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border)]">
@@ -477,7 +561,7 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
                           </span>
                           {isCurrent && (
                             <span className="rounded-full border border-[var(--border-strong)] bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
-                              Installed
+                              Current
                             </span>
                           )}
                           {release.date && (
@@ -486,16 +570,24 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
                             </span>
                           )}
                         </div>
-                        <a
-                          href={`${links.github}/releases/tag/${release.version}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--text-tertiary)] hover:text-[var(--accent)] transition-colors"
+                        <button
+                          type="button"
+                          onClick={() => handleCopyRelease(release)}
+                          aria-label={`Copy notes for v${release.version}`}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] transition cursor-pointer"
                         >
-                          <Tag className="w-3 h-3" aria-hidden />
-                          <span>Tag</span>
-                          <ExternalLink className="w-3 h-3" aria-hidden />
-                        </a>
+                          {isReleaseCopied ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-500" aria-hidden />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3 opacity-75" aria-hidden />
+                              <span>Copy notes</span>
+                            </>
+                          )}
+                        </button>
                       </div>
 
                       <div className="space-y-5">
@@ -547,11 +639,11 @@ export function AboutDialog({ open, onClose }: AboutDialogProps) {
             )}
 
             {/* Backwards-compatible Markdown fallback */}
-            {!loading && releases.length === 0 && data?.changelog && (
+            {!loading && !error && releases.length === 0 && data?.changelog && (
               <MarkdownViewer content={data.changelog} className="prose-sm text-[var(--text-primary)]" />
             )}
 
-            {!loading && releases.length === 0 && !data?.changelog && (
+            {!loading && !error && releases.length === 0 && !data?.changelog && (
               <div className="py-10 text-center space-y-2">
                 <p className="text-sm text-[var(--text-secondary)]">No local changelog found.</p>
                 <a

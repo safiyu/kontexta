@@ -291,4 +291,26 @@ describe("retrieval/hybrid", () => {
     expect(stats.chunked_files).toBe(2);
     expect(stats.total_chunks).toBe(stats.embedded_chunks);
   });
+
+  it("chunks >100 files across multiple bounded Step A batches without exhausting heap", async () => {
+    const db = (await import("../../src/db/index.js")).getDatabase();
+    const insertFile = db.prepare(
+      "INSERT INTO files (path, title, project_id, storage_type, content_hash, content) VALUES (?, ?, NULL, 'local', ?, ?)"
+    );
+    const total = 105;
+    db.transaction(() => {
+      for (let idx = 0; idx < total; idx++) {
+        insertFile.run(
+          `${dataDir}/knowledge/notes/batch-${idx}.md`,
+          `Batch ${idx}`,
+          `hash-${idx}`,
+          `## Entry ${idx}\nPostgres connection pooling note ${idx}.`
+        );
+      }
+    })();
+
+    const res = await ensureChunksAndEmbeddings({ embedFn: fakeEmbed, maxEmbed: 0 });
+    expect(res.chunked_files).toBe(total);
+    expect(getEmbeddingStats().chunked_files).toBe(total);
+  });
 });

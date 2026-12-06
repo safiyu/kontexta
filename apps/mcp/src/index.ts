@@ -73,7 +73,7 @@ import {
   hybridSearch,
   analyzeKnowledgeHygiene,
 } from "kxta-core";
-import { compileSafeRegExp } from "./re2-compat.js";
+import { buildLinePreFilter, compileSafeRegExp } from "./re2-compat.js";
 import { isAbsolute, join, relative, resolve, sep, dirname } from "node:path";
 import os from "node:os";
 import { statSync, lstatSync, openSync, readSync, closeSync, readFileSync, readdirSync, existsSync, realpathSync } from "node:fs";
@@ -1104,9 +1104,7 @@ server.tool(
 
       const fileCap = max_files ?? 500;
       const perFileCap = max_matches_per_file ?? 10;
-      const preFilterRe = !pattern.includes("(?")
-        ? compileSafeRegExp(pattern, case_insensitive ? "im" : "m")
-        : null;
+      const preFilterRe = buildLinePreFilter(pattern, Boolean(case_insensitive));
       const db = getDatabase();
 
       const whereParts: string[] = [];
