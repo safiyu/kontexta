@@ -81,4 +81,22 @@ describe("install-templates", () => {
     expect(snip.body).toContain('"mcp"');
     expect(snip.notes.join(" ")).toContain("npx -y kontexta-mcp");
   });
+
+  it("renders modern editor/agent formats cleanly (VS Code, Zed, OpenCode, Kilo Code, Windsurf, Kiro)", () => {
+    const vscode = JSON.parse(renderTemplate("vscode", "npm", VARS_DEFAULT).body);
+    expect(vscode.servers.kxta).toMatchObject({ type: "stdio", command: "npx" });
+
+    const zed = JSON.parse(renderTemplate("zed", "npm", VARS_DEFAULT).body);
+    expect(zed.context_servers.kxta).toMatchObject({ command: "npx" });
+
+    const opencode = JSON.parse(renderTemplate("opencode", "npm", VARS_DEFAULT).body);
+    expect(opencode.mcp.kxta).toMatchObject({ type: "local", command: ["npx", "-y", "kontexta-mcp"], enabled: true });
+
+    const kilo = JSON.parse(renderTemplate("kilo-code", "npm", VARS).body);
+    expect(kilo.mcp.kxta.environment).toEqual({ KONTEXTA_DATA_DIR: "/app/data" });
+
+    expect(renderTemplate("windsurf", "npm", VARS_DEFAULT).configPath).toContain(".codeium/windsurf/mcp_config.json");
+    expect(renderTemplate("antigravity", "npm", VARS_DEFAULT).configPath).toContain(".gemini/config/mcp_config.json");
+    expect(renderTemplate("kiro", "npm", VARS_DEFAULT).configPath).toContain(".kiro/settings/mcp.json");
+  });
 });

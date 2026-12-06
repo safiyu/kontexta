@@ -6,6 +6,7 @@ import { createDatabase, closeDatabase } from "../../src/db/index.js";
 import { createFile } from "../../src/files/index.js";
 import { bundleSearch } from "../../src/bundle/index.js";
 import { hybridSearch } from "../../src/retrieval/hybrid.js";
+import { decodeVector, encodeVector, getCachedVectorSlab, invalidateVectorSlabCache } from "../../src/retrieval/vectors.js";
 import type { EmbedFn } from "../../src/inference/embeddings.js";
 
 // Deterministic keyword-concept embedder: maps distinct synonyms to orthogonal axes
@@ -208,5 +209,48 @@ describe("retrieval/hybrid", () => {
     expect(match!.best_chunk?.heading).toBe("OAuth Tokens");
     expect(match!.best_chunk?.content).toContain("Rotate JWT credentials");
     expect(match!.best_chunk?.line_start).toBeGreaterThan(1);
+  });
+
+  it("decodes aligned buffers zero-copy and caches/invalidates the contiguous vector slab", async () => {
+    const encoded = encodeVector([3, 4, 0]);
+    const decoded = decodeVector(encoded);
+    expect(decoded.length).toBe(3);
+    expect(decoded[0]).toBeCloseTo(0.6, 5);
+    expect(decoded[1]).toBeCloseTo(0.8, 5);
+
+    // Unaligned slice must fall back safely
+    const padded = Buffer.allocUnsafe(encoded.byteLength + 1);
+    encoded.copy(padded, 1);
+    const unaligned = decodeVector(padded.subarray(1));
+    expect(unaligned[0]).toBeCloseTo(0.6, 5);
+
+    await createFile({
+      title: "Billing Guide",
+      content: "## Stripe\nHandle stripe invoice webhooks.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+
+    await hybridSearch({ query: "billing", embedFn: fakeEmbed, min_vector_score: 0.3 });
+    const slab1 = getCachedVectorSlab();
+    expect(slab1).toBeTruthy();
+    const slab2 = getCachedVectorSlab();
+    expect(slab2).toBe(slab1);
+
+    await createFile({
+      title: "OAuth Setup",
+      content: "## Keys\nOAuth credential rotation guide.",
+      destination: "knowledge",
+      folder: "knowledge/notes",
+      dataDir,
+    });
+    await hybridSearch({ query: "oauth", embedFn: fakeEmbed, min_vector_score: 0.3 });
+    const slab3 = getCachedVectorSlab();
+    expect(slab3).toBeTruthy();
+    expect(slab3).not.toBe(slab1);
+    expect(slab3!.count).toBeGreaterThan(slab1!.count);
+
+    invalidateVectorSlabCache();
   });
 });

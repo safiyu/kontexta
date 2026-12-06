@@ -39,9 +39,92 @@ export function isOwned(command: unknown): boolean {
   return typeof command === "string" && (/hooks[\\/]emit\.mjs/).test(command);
 }
 
-export function readJsonConfig(path: string): Record<string, unknown> {
+/**
+ * Strips `//` line comments, `/* ... *\/` block comments, and trailing commas before
+ * `}` or `]` outside string literals so JSONC config files parse cleanly via `JSON.parse`.
+ */
+export function stripJsonc(input: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  const n = input.length;
+
+  for (let i = 0; i < n; i++) {
+    const ch = input[i];
+
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+
+    if (ch === "/" && input[i + 1] === "/") {
+      i += 2;
+      while (i < n && input[i] !== "\n" && input[i] !== "\r") i++;
+      if (i < n) out += input[i];
+      continue;
+    }
+
+    if (ch === "/" && input[i + 1] === "*") {
+      const closeIdx = input.indexOf("*/", i + 2);
+      if (closeIdx === -1) {
+        // Leave unclosed block comment intact so JSON.parse still rejects it cleanly
+        out += input.slice(i);
+        break;
+      }
+      i = closeIdx + 1;
+      continue;
+    }
+
+    if (ch === ",") {
+      // Look ahead past whitespace and any comments for a closing } or ]
+      let j = i + 1;
+      let validLookahead = true;
+      while (j < n) {
+        const next = input[j];
+        if (next === " " || next === "\t" || next === "\r" || next === "\n") {
+          j++;
+        } else if (next === "/" && input[j + 1] === "/") {
+          j += 2;
+          while (j < n && input[j] !== "\n" && input[j] !== "\r") j++;
+        } else if (next === "/" && input[j + 1] === "*") {
+          const closeIdx = input.indexOf("*/", j + 2);
+          if (closeIdx === -1) {
+            validLookahead = false;
+            break;
+          }
+          j = closeIdx + 2;
+        } else {
+          break;
+        }
+      }
+      if (validLookahead && j < n && (input[j] === "}" || input[j] === "]")) {
+        continue;
+      }
+    }
+
+    out += ch;
+  }
+
+  return out;
+}
+
+export function readJsonConfig(path: string, opts?: { allowComments?: boolean }): Record<string, unknown> {
   if (!existsSync(path)) return {};
-  const text = readFileSync(path, "utf8").replace(/^\uFEFF/, "");
+  const raw = readFileSync(path, "utf8").replace(/^\uFEFF/, "");
+  const text = opts?.allowComments ? stripJsonc(raw) : raw;
   if (text.trim() === "") return {};
   try {
     const v = JSON.parse(text);

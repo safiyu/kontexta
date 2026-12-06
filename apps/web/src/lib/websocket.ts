@@ -2,8 +2,16 @@ import { WebSocketServer, WebSocket } from "ws";
 import type { Server as HttpServer, IncomingMessage } from "node:http";
 import { Server } from "node:http";
 import type { Duplex } from "node:stream";
-import { createFileWatcher, type WatcherEvent } from "kxta-core";
+import {
+  countUnresolvedConflicts,
+  createFileWatcher,
+  getDatabase,
+  getOpenActionsCount,
+  isDatabaseOpen,
+  type WatcherEvent,
+} from "kxta-core";
 import { checkAuth, verifySession } from "@/lib/auth";
+import { actionsCache, getActionsFingerprint } from "@/lib/route-cache";
 
 // The dedicated upgrade path. WS shares Next.js's HTTP server (single port);
 // only upgrades to this path are handled here, so Next's HMR upgrades are
@@ -19,6 +27,10 @@ declare global {
   var __kontextaWsClients: Set<WebSocket> | undefined;
   // eslint-disable-next-line no-var
   var __kontextaListenPatched: boolean | undefined;
+  // eslint-disable-next-line no-var
+  var __kontextaBadgeTimer: ReturnType<typeof setTimeout> | null | undefined;
+  // eslint-disable-next-line no-var
+  var __kontextaLastBadgeKey: string | undefined;
 }
 
 let wss: WebSocketServer | null = globalThis.__kontextaWss ?? null;
@@ -141,13 +153,58 @@ export function attachWebSocketServer(watchPaths: string[]) {
 
     clients.add(ws);
     ws.on("close", () => clients.delete(ws));
+
+    const snapshot = readBadgeSnapshot();
+    if (snapshot) {
+      try {
+        ws.send(JSON.stringify(snapshot));
+      } catch {}
+    }
   });
 
   createFileWatcher(watchPaths, (event: WatcherEvent) => {
     broadcast(event);
+    broadcastBadges();
   });
 
   return wss;
+}
+
+function readCachedOpenActionsTotal(): number {
+  const db = getDatabase();
+  const cacheKey = `count|0|${getActionsFingerprint(db)}`;
+  const cached = actionsCache.get(cacheKey) as { open_total?: number } | undefined;
+  if (cached && typeof cached.open_total === "number") {
+    return cached.open_total;
+  }
+  const counts = getOpenActionsCount({ include_journal: false });
+  actionsCache.set(cacheKey, counts);
+  return counts.open_total;
+}
+
+function readBadgeSnapshot(): { type: "badges"; unresolved_conflicts: number; open_actions: number } | null {
+  try {
+    if (!isDatabaseOpen()) return null;
+    const unresolved_conflicts = countUnresolvedConflicts();
+    const open_actions = readCachedOpenActionsTotal();
+    return { type: "badges", unresolved_conflicts, open_actions };
+  } catch {
+    return null;
+  }
+}
+
+export function broadcastBadges(): void {
+  if (clients.size === 0) return;
+  if (globalThis.__kontextaBadgeTimer) return;
+  globalThis.__kontextaBadgeTimer = setTimeout(() => {
+    globalThis.__kontextaBadgeTimer = null;
+    const snapshot = readBadgeSnapshot();
+    if (!snapshot) return;
+    const key = `${snapshot.unresolved_conflicts}|${snapshot.open_actions}`;
+    if (key === globalThis.__kontextaLastBadgeKey) return;
+    globalThis.__kontextaLastBadgeKey = key;
+    broadcast(snapshot);
+  }, 1000);
 }
 
 export function broadcast(payload: unknown) {

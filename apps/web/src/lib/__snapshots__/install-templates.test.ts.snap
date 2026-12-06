@@ -5,10 +5,11 @@ exports[`install-templates > Claude Code + Docker matches snapshot 1`] = `
   "body": "claude mcp add kxta -s user \\
   -e KONTEXTA_DATA_DIR=/app/data \\
   -- docker run --rm -i -v /home/user/kontexta-data:/app/data safiyu/kontexta:1.0.0 mcp",
-  "configPath": "Run this command in your terminal to configure Claude Code.",
+  "configPath": "Run in terminal. Writes ~/.claude.json (MCP) and ~/.claude/settings.json (hooks & approvals) — also read by Claude Desktop's Code tab.",
   "kind": "shell",
   "notes": [
     "Data directory: /home/user/kontexta-data (mounted into container)",
+    "Covers Claude Code CLI, IDE extensions, and local sessions in Claude Desktop's Code tab (~/.claude.json for MCP, ~/.claude/settings.json for hooks & tool approvals).",
   ],
 }
 `;
@@ -30,11 +31,14 @@ exports[`install-templates > Claude Desktop + npm matches snapshot 1`] = `
   }
 }",
   "configPath": "macOS: ~/Library/Application Support/Claude/claude_desktop_config.json
-Windows: %APPDATA%\\Claude\\claude_desktop_config.json",
+Windows: %APPDATA%\\Claude\\claude_desktop_config.json (MS Store: %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude\\claude_desktop_config.json)
+Linux: ~/.config/Claude/claude_desktop_config.json
+Code tab: uses the Claude Code entry (~/.claude.json + ~/.claude/settings.json)",
   "kind": "json",
   "notes": [
     "Data directory: /app/data (custom, set via KONTEXTA_DATA_DIR)",
     "Alternative: npx kontexta mcp (same MCP server, bundled with the one-click dashboard package).",
+    "Claude Desktop Chat & Cowork read claude_desktop_config.json. The integrated Code tab also uses ~/.claude.json, ~/.claude/settings.json, and CLAUDE.md (connect both \`claude-desktop\` and \`claude-code\`).",
   ],
 }
 `;

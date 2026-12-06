@@ -88,14 +88,20 @@ export function TopBar({
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       void fetchUnresolved();
-    }, 15_000);
+    }, 60_000);
     const handleChanged = () => { void fetchUnresolved(); };
+    const handleBadges = (e: Event) => {
+      const n = (e as CustomEvent<{ unresolved_conflicts?: number }>).detail?.unresolved_conflicts;
+      if (!cancelled && typeof n === "number") setUnresolvedCount(n);
+    };
     window.addEventListener("kontexta:conflicts-changed", handleChanged);
+    window.addEventListener("kontexta:badges", handleBadges);
 
     return () => {
       cancelled = true;
       clearInterval(interval);
       window.removeEventListener("kontexta:conflicts-changed", handleChanged);
+      window.removeEventListener("kontexta:badges", handleBadges);
     };
   }, [unresolvedConflicts]);
 

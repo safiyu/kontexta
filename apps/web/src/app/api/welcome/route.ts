@@ -2,11 +2,27 @@ import { NextRequest, NextResponse } from "next/server";
 import { statSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  getDataDir, profileRelPath, getEmptySections,
-  listEvents, findConflicts, getEntity,
-  type CalendarEvent, type Conflict,
+  getDataDir, getDbPath, getDatabase, profileRelPath, getEmptySections,
+  listEvents, findConflicts, getEntity, getOpenActionsCount,
+  type CalendarEvent, type Conflict, type OpenActionsCount,
 } from "kxta-core";
 import { checkAuth } from "@/lib/auth";
+import { ensureDbInitialized } from "@/lib/db-init";
+import { actionsCache, getActionsFingerprint } from "@/lib/route-cache";
+
+export interface WelcomeVaultStats {
+  total_files: number;
+  kb_files: number;
+  project_files: number;
+  project_count: number;
+  tag_count: number;
+  total_content_bytes: number;
+  est_tokens: number;
+  db_size_bytes: number;
+  open_actions: number;
+  open_questions: number;
+  open_total: number;
+}
 
 export interface UpcomingEvent {
   id: number;
@@ -32,6 +48,7 @@ export interface WelcomeResponse {
     event_a: { id: number; title: string; starts_at: string; entity_name: string };
     event_b: { id: number; title: string; starts_at: string; entity_name: string };
   }>;
+  stats: WelcomeVaultStats;
 }
 
 // Extract the body under a required `## Name` heading; returns first non-empty line only.
@@ -52,9 +69,110 @@ const WINDOW_DAYS = 7;
 const MAX_EVENTS = 5;
 const MAX_CONFLICTS = 5;
 
+function safeFileSize(path: string): number {
+  try {
+    return existsSync(path) ? statSync(path).size : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function collectVaultStats(): WelcomeVaultStats {
+  const stats: WelcomeVaultStats = {
+    total_files: 0,
+    kb_files: 0,
+    project_files: 0,
+    project_count: 0,
+    tag_count: 0,
+    total_content_bytes: 0,
+    est_tokens: 0,
+    db_size_bytes: 0,
+    open_actions: 0,
+    open_questions: 0,
+    open_total: 0,
+  };
+
+  try {
+    const db = getDatabase();
+    const fileAgg = db
+      .prepare(
+        `SELECT
+           COUNT(*) AS total_files,
+           COALESCE(SUM(CASE WHEN f.project_id IS NULL THEN 1 ELSE 0 END), 0) AS kb_files,
+           COALESCE(SUM(CASE WHEN f.project_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS project_files,
+           COALESCE(SUM(LENGTH(CAST(COALESCE(f.content, fts.content) AS BLOB))), 0) AS total_bytes,
+           COALESCE(SUM(LENGTH(COALESCE(f.content, fts.content))), 0) AS total_chars
+         FROM files f
+         LEFT JOIN fts_index fts ON fts.rowid = f.id`,
+      )
+      .get() as {
+        total_files: number;
+        kb_files: number;
+        project_files: number;
+        total_bytes: number;
+        total_chars: number;
+      };
+
+    stats.total_files = Number(fileAgg?.total_files ?? 0);
+    stats.kb_files = Number(fileAgg?.kb_files ?? 0);
+    stats.project_files = Number(fileAgg?.project_files ?? 0);
+    let totalBytes = Number(fileAgg?.total_bytes ?? 0);
+    let totalChars = Number(fileAgg?.total_chars ?? 0);
+
+    // Fallback for any indexed reference files missing both inline content and FTS body
+    const missingBodyRows = db
+      .prepare(
+        `SELECT f.path FROM files f
+         LEFT JOIN fts_index fts ON fts.rowid = f.id
+         WHERE f.content IS NULL AND fts.content IS NULL`,
+      )
+      .all() as Array<{ path: string }>;
+    for (const row of missingBodyRows) {
+      const sz = safeFileSize(row.path);
+      totalBytes += sz;
+      totalChars += sz;
+    }
+
+    stats.total_content_bytes = totalBytes;
+    if (stats.total_content_bytes > 0) {
+      const mostlyAscii = totalChars > stats.total_content_bytes * 0.7;
+      stats.est_tokens = Math.max(1, Math.ceil(stats.total_content_bytes / (mostlyAscii ? 4 : 3)));
+    }
+
+    const projRow = db.prepare("SELECT COUNT(*) AS n FROM projects").get() as { n: number };
+    const tagRow = db.prepare("SELECT COUNT(*) AS n FROM tags").get() as { n: number };
+    stats.project_count = Number(projRow?.n ?? 0);
+    stats.tag_count = Number(tagRow?.n ?? 0);
+
+    const dbPath = getDbPath();
+    stats.db_size_bytes =
+      safeFileSize(dbPath) + safeFileSize(`${dbPath}-wal`) + safeFileSize(`${dbPath}-shm`);
+
+    const countCacheKey = `count|0|${getActionsFingerprint(db)}`;
+    let actions = actionsCache.get(countCacheKey) as OpenActionsCount | undefined;
+    if (!actions) {
+      actions = getOpenActionsCount({ include_journal: false });
+      actionsCache.set(countCacheKey, actions);
+    }
+    stats.open_actions = actions.open_actions;
+    stats.open_questions = actions.open_questions;
+    stats.open_total = actions.open_total;
+  } catch {
+    // Graceful fallback if DB is not yet initialized
+  }
+
+  return stats;
+}
+
 export async function GET(request: NextRequest) {
   if (!checkAuth(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  try {
+    ensureDbInitialized();
+  } catch {
+    // Allow graceful degraded response if DB init fails in isolated tests
   }
 
   const now = new Date();
@@ -88,6 +206,8 @@ export async function GET(request: NextRequest) {
 
   const entityName = (id: number) => getEntity(id)?.name ?? `#${id}`;
 
+  const stats = collectVaultStats();
+
   const body: WelcomeResponse = {
     today: now.toISOString().slice(0, 10),
     profile: { exists: profileExists, name, emptySections, daysSinceUpdate },
@@ -105,6 +225,7 @@ export async function GET(request: NextRequest) {
       event_a: { id: c.event_a.id, title: c.event_a.title, starts_at: c.event_a.starts_at, entity_name: entityName(c.event_a.entity_id) },
       event_b: { id: c.event_b.id, title: c.event_b.title, starts_at: c.event_b.starts_at, entity_name: entityName(c.event_b.entity_id) },
     })),
+    stats,
   };
 
   return NextResponse.json(body);

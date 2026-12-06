@@ -3,8 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   decodeVector,
   dotProduct,
+  EMBEDDING_MODEL_ID,
   getDatabase,
-  getEmbeddingStats,
   getTagsForFiles,
   type FileRecord,
 } from "kxta-core";
@@ -150,10 +150,8 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function containsWholeTerm(haystackLower: string, needleLower: string): boolean {
-  if (!haystackLower || !needleLower) return false;
-  const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(needleLower)}(?![\\p{L}\\p{N}])`, "u");
-  return re.test(haystackLower);
+function buildWholeTermRegex(needleLower: string): RegExp {
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(needleLower)}(?![\\p{L}\\p{N}])`, "u");
 }
 
 function stripCodeFences(md: string): string {
@@ -399,21 +397,21 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  // Pass 1B: Whole-term title / stem backlinks
+  // Pass 1B: Whole-term title / stem backlinks (pre-compile probe regexes once per target)
   for (const target of nodes) {
     const titleTerm = target.title.trim().toLowerCase();
     const base = target.path.split(/[\\/]/).pop() ?? "";
     const stemTerm = base.replace(/\.[^./]+$/, "").trim().toLowerCase();
-    const probes: string[] = [];
+    const probes: Array<{ term: string; re: RegExp }> = [];
     if (titleTerm.length >= 4 && !GENERIC_BACKLINK_TERMS.has(titleTerm)) {
-      probes.push(titleTerm);
+      probes.push({ term: titleTerm, re: buildWholeTermRegex(titleTerm) });
     }
     if (
       stemTerm.length >= 4 &&
       stemTerm !== titleTerm &&
       !GENERIC_BACKLINK_TERMS.has(stemTerm)
     ) {
-      probes.push(stemTerm);
+      probes.push({ term: stemTerm, re: buildWholeTermRegex(stemTerm) });
     }
     if (probes.length === 0) continue;
 
@@ -423,7 +421,7 @@ export async function GET(req: NextRequest) {
       if ((sourceOutCounts.get(candidate.id) ?? 0) >= 6) continue;
       const body = lowerContentById.get(candidate.id);
       if (!body) continue;
-      if (!probes.some((p) => containsWholeTerm(body, p))) continue;
+      if (!probes.some((p) => body.includes(p.term) && p.re.test(body))) continue;
 
       addLinkEdge(candidate.id, target.id, 6);
       if (++count >= 6) break;
@@ -470,7 +468,6 @@ export async function GET(req: NextRequest) {
   if (nodes.length >= 2) {
     try {
       const placeholders = nodes.map(() => "?").join(",");
-      const modelId = getEmbeddingStats().model_id;
       const chunkRows = db
         .prepare(
           `SELECT file_id, embedding
@@ -479,7 +476,7 @@ export async function GET(req: NextRequest) {
              AND embedding IS NOT NULL
              AND (embedding_model = ? OR embedding_model IS NULL)`
         )
-        .all(...nodes.map((n) => n.id), modelId) as Array<{ file_id: number; embedding: Buffer }>;
+        .all(...nodes.map((n) => n.id), EMBEDDING_MODEL_ID) as Array<{ file_id: number; embedding: Buffer }>;
 
       const accumByFile = new Map<number, { sum: Float64Array; count: number }>();
       for (const row of chunkRows) {
@@ -518,22 +515,33 @@ export async function GET(req: NextRequest) {
       // file_chunks table may not exist in older fixtures; fall back to TF-IDF
     }
 
-    // Pass 3A: Embedding cosine similarity (>= 0.55, top 2 per embedded node)
+    // Pass 3A: Symmetric embedding cosine similarity (>= 0.55, top 2 per embedded node)
     const embeddedNodes = nodes.filter((n) => embedVecById.has(n.id));
-    for (const a of embeddedNodes) {
+    const embeddedNeighbors = new Map<number, Array<{ target: number; sim: number }>>();
+    for (let i = 0; i < embeddedNodes.length; i++) {
+      const a = embeddedNodes[i];
       const vecA = embedVecById.get(a.id)!;
-      const neighbors: Array<{ target: number; sim: number }> = [];
-      for (const b of embeddedNodes) {
-        if (a.id === b.id) continue;
+      for (let j = i + 1; j < embeddedNodes.length; j++) {
+        const b = embeddedNodes[j];
         const pairKey = `${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`;
         if (linkSeen.has(pairKey)) continue;
         const vecB = embedVecById.get(b.id)!;
         if (vecA.length !== vecB.length) continue;
         const sim = dotProduct(vecA, vecB);
         if (sim >= 0.55) {
-          neighbors.push({ target: b.id, sim });
+          let listA = embeddedNeighbors.get(a.id);
+          if (!listA) { listA = []; embeddedNeighbors.set(a.id, listA); }
+          listA.push({ target: b.id, sim });
+
+          let listB = embeddedNeighbors.get(b.id);
+          if (!listB) { listB = []; embeddedNeighbors.set(b.id, listB); }
+          listB.push({ target: a.id, sim });
         }
       }
+    }
+    for (const a of embeddedNodes) {
+      const neighbors = embeddedNeighbors.get(a.id);
+      if (!neighbors || neighbors.length === 0) continue;
       neighbors.sort((x, y) => y.sim - x.sim || x.target - y.target);
       for (const nbr of neighbors.slice(0, 2)) {
         const pairKey = `${Math.min(a.id, nbr.target)}-${Math.max(a.id, nbr.target)}`;
@@ -551,87 +559,89 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Pass 3B: TF-IDF lexical fallback for nodes without embeddings
-    const tokenCountsById = new Map<number, Map<string, number>>();
-    const docFreq = new Map<string, number>();
+    // Pass 3B: TF-IDF lexical fallback (skipped when every node already has embeddings)
+    if (embedVecById.size < nodes.length) {
+      const tokenCountsById = new Map<number, Map<string, number>>();
+      const docFreq = new Map<string, number>();
 
-    for (const n of nodes) {
-      const raw = rawContentById.get(n.id) ?? "";
-      const text = stripCodeFences(`${n.title} ${n.title} ${raw}`);
-      const tokens = tokenizeForTfIdf(text);
-      const counts = new Map<string, number>();
-      for (const tok of tokens) {
-        counts.set(tok, (counts.get(tok) ?? 0) + 1);
-      }
-      if (counts.size >= 2) {
-        tokenCountsById.set(n.id, counts);
-        for (const term of counts.keys()) {
-          docFreq.set(term, (docFreq.get(term) ?? 0) + 1);
+      for (const n of nodes) {
+        const raw = rawContentById.get(n.id) ?? "";
+        const text = stripCodeFences(`${n.title} ${n.title} ${raw}`);
+        const tokens = tokenizeForTfIdf(text);
+        const counts = new Map<string, number>();
+        for (const tok of tokens) {
+          counts.set(tok, (counts.get(tok) ?? 0) + 1);
         }
-      }
-    }
-
-    const totalDocs = nodes.length;
-    const tfidfById = new Map<number, Map<string, number>>();
-    for (const [id, counts] of tokenCountsById.entries()) {
-      const vec = new Map<string, number>();
-      let normSq = 0;
-      for (const [term, count] of counts.entries()) {
-        const tf = 1 + Math.log(count);
-        const df = docFreq.get(term) ?? 1;
-        const idf = Math.log((totalDocs + 1) / (df + 1)) + 1;
-        const w = tf * idf;
-        vec.set(term, w);
-        normSq += w * w;
-      }
-      const norm = Math.sqrt(normSq);
-      if (norm > 0) {
-        for (const [term, w] of vec.entries()) {
-          vec.set(term, w / norm);
-        }
-        tfidfById.set(id, vec);
-      }
-    }
-
-    for (const a of nodes) {
-      if (embedVecById.has(a.id)) continue;
-      const vecA = tfidfById.get(a.id);
-      if (!vecA) continue;
-      const neighbors: Array<{ target: number; sim: number }> = [];
-      for (const b of nodes) {
-        if (a.id === b.id) continue;
-        const pairKey = `${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`;
-        if (linkSeen.has(pairKey)) continue;
-        const vecB = tfidfById.get(b.id);
-        if (!vecB) continue;
-
-        let sim = 0;
-        let sharedCount = 0;
-        for (const [term, wa] of vecA.entries()) {
-          const wb = vecB.get(term);
-          if (wb !== undefined) {
-            sim += wa * wb;
-            sharedCount += 1;
+        if (counts.size >= 2) {
+          tokenCountsById.set(n.id, counts);
+          for (const term of counts.keys()) {
+            docFreq.set(term, (docFreq.get(term) ?? 0) + 1);
           }
         }
-        if (sim >= 0.22 && sharedCount >= 2) {
-          neighbors.push({ target: b.id, sim });
+      }
+
+      const totalDocs = nodes.length;
+      const tfidfById = new Map<number, Map<string, number>>();
+      for (const [id, counts] of tokenCountsById.entries()) {
+        const vec = new Map<string, number>();
+        let normSq = 0;
+        for (const [term, count] of counts.entries()) {
+          const tf = 1 + Math.log(count);
+          const df = docFreq.get(term) ?? 1;
+          const idf = Math.log((totalDocs + 1) / (df + 1)) + 1;
+          const w = tf * idf;
+          vec.set(term, w);
+          normSq += w * w;
+        }
+        const norm = Math.sqrt(normSq);
+        if (norm > 0) {
+          for (const [term, w] of vec.entries()) {
+            vec.set(term, w / norm);
+          }
+          tfidfById.set(id, vec);
         }
       }
-      neighbors.sort((x, y) => y.sim - x.sim || x.target - y.target);
-      for (const nbr of neighbors.slice(0, 2)) {
-        const pairKey = `${Math.min(a.id, nbr.target)}-${Math.max(a.id, nbr.target)}`;
-        if (semanticSeen.has(pairKey)) continue;
-        semanticSeen.add(pairKey);
-        const rounded = Number(nbr.sim.toFixed(3));
-        edges.push({
-          source: a.id,
-          target: nbr.target,
-          kind: "semantic",
-          weight: rounded,
-          similarity: rounded,
-          method: "tfidf",
-        });
+
+      for (const a of nodes) {
+        if (embedVecById.has(a.id)) continue;
+        const vecA = tfidfById.get(a.id);
+        if (!vecA) continue;
+        const neighbors: Array<{ target: number; sim: number }> = [];
+        for (const b of nodes) {
+          if (a.id === b.id) continue;
+          const pairKey = `${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`;
+          if (linkSeen.has(pairKey)) continue;
+          const vecB = tfidfById.get(b.id);
+          if (!vecB) continue;
+
+          let sim = 0;
+          let sharedCount = 0;
+          for (const [term, wa] of vecA.entries()) {
+            const wb = vecB.get(term);
+            if (wb !== undefined) {
+              sim += wa * wb;
+              sharedCount += 1;
+            }
+          }
+          if (sim >= 0.22 && sharedCount >= 2) {
+            neighbors.push({ target: b.id, sim });
+          }
+        }
+        neighbors.sort((x, y) => y.sim - x.sim || x.target - y.target);
+        for (const nbr of neighbors.slice(0, 2)) {
+          const pairKey = `${Math.min(a.id, nbr.target)}-${Math.max(a.id, nbr.target)}`;
+          if (semanticSeen.has(pairKey)) continue;
+          semanticSeen.add(pairKey);
+          const rounded = Number(nbr.sim.toFixed(3));
+          edges.push({
+            source: a.id,
+            target: nbr.target,
+            kind: "semantic",
+            weight: rounded,
+            similarity: rounded,
+            method: "tfidf",
+          });
+        }
       }
     }
   }

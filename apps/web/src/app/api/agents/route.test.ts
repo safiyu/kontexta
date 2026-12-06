@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { setSetting, getDatabase } from "kxta-core";
+import { AGENTS, setSetting, getDatabase } from "kxta-core";
 import { ensureDbInitialized } from "@/lib/db-init";
 import { GET } from "./route";
 import { PATCH } from "./[id]/route";
@@ -33,7 +33,7 @@ describe("GET /api/agents", () => {
     expect(res.status).toBe(200);
     const j = await res.json();
     expect(j.install_mode).toBe("npm");
-    expect(j.agents).toHaveLength(15);
+    expect(j.agents).toHaveLength(AGENTS.length);
     expect(j.agents.every((a: any) => a.enabled === false)).toBe(true);
     expect(j.alerts).toEqual([]);
     expect(j.docker_commands).toEqual({});

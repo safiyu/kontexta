@@ -344,7 +344,11 @@ export default function HomePage() {
   const wsRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleWebSocketEvent = useCallback(
-    (_event: { type: string; path: string }) => {
+    (event: { type: string; path?: string; unresolved_conflicts?: number; open_actions?: number }) => {
+      if (event.type === "badges") {
+        window.dispatchEvent(new CustomEvent("kontexta:badges", { detail: event }));
+        return;
+      }
       // Coalesce bursty watcher events into one refresh (throttle, not debounce:
       // a continuous stream must still refresh within ~350ms) and DO NOT toggle
       // selectedFileId so active editor drafts aren't interrupted.

@@ -1,9 +1,36 @@
 import { existsSync, readFileSync } from "node:fs";
+import type Database from "../db/sqlite.js";
 import { getDatabase } from "../db/index.js";
 import { EMBEDDING_MODEL_ID, embedTexts, type EmbedFn } from "../inference/embeddings.js";
 import { syncFileChunks } from "./chunker.js";
 
 const MAX_EMBED_PASSAGE_CHARS = 1200;
+
+const IS_LITTLE_ENDIAN = (() => {
+  const buf = new ArrayBuffer(2);
+  new DataView(buf).setInt16(0, 256, true);
+  return new Int16Array(buf)[0] === 256;
+})();
+
+export interface VectorSlab {
+  count: number;
+  dim: number;
+  chunkIds: Int32Array;
+  fileIds: Int32Array;
+  data: Float32Array;
+}
+
+interface CachedSlabEntry {
+  db: Database.Database;
+  signature: string;
+  slab: VectorSlab;
+}
+
+const slabCache = new Map<string, CachedSlabEntry>();
+
+export function invalidateVectorSlabCache(): void {
+  slabCache.clear();
+}
 
 export interface EmbeddingStats {
   total_files: number;
@@ -47,14 +74,101 @@ export function encodeVector(vec: number[]): Buffer {
 
 /**
  * Decodes a little-endian Float32 Buffer back into a Float32Array.
+ * Uses a zero-copy typed-array view on little-endian CPUs when 4-byte aligned.
  */
 export function decodeVector(buf: Buffer): Float32Array {
-  const count = Math.floor(buf.byteLength / 4);
+  const count = buf.byteLength >>> 2;
+  if (IS_LITTLE_ENDIAN && (buf.byteOffset & 3) === 0) {
+    return new Float32Array(buf.buffer, buf.byteOffset, count);
+  }
   const out = new Float32Array(count);
   for (let i = 0; i < count; i++) {
     out[i] = buf.readFloatLE(i * 4);
   }
   return out;
+}
+
+/**
+ * Loads and caches all non-null chunk embeddings for `modelId` into a single
+ * contiguous `Float32Array` slab with parallel `Int32Array` chunk/file ID arrays.
+ * Keyed by `(db, modelId, count, max_id, max_updated_at)` so repeat searches
+ * incur zero SQLite BLOB reads and zero per-chunk Float32 allocations.
+ */
+export function getCachedVectorSlab(
+  modelId: string = EMBEDDING_MODEL_ID,
+  db: Database.Database = getDatabase()
+): VectorSlab | null {
+  const meta = db
+    .prepare(
+      `SELECT COUNT(*) AS cnt, MAX(id) AS max_id, MAX(updated_at) AS max_u
+       FROM file_chunks
+       WHERE embedding IS NOT NULL AND (embedding_model IS NULL OR embedding_model = ?)`
+    )
+    .get(modelId) as { cnt: number; max_id: number | null; max_u: string | null } | undefined;
+
+  if (!meta || meta.cnt === 0) {
+    slabCache.delete(modelId);
+    return null;
+  }
+
+  const signature = `${meta.cnt}|${meta.max_id ?? 0}|${meta.max_u ?? ""}`;
+  const cached = slabCache.get(modelId);
+  if (cached && cached.db === db && cached.signature === signature) {
+    return cached.slab;
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT id AS chunk_id, file_id, embedding
+       FROM file_chunks
+       WHERE embedding IS NOT NULL AND (embedding_model IS NULL OR embedding_model = ?)
+       ORDER BY id ASC`
+    )
+    .all(modelId) as Array<{ chunk_id: number; file_id: number; embedding: Buffer | null }>;
+
+  let dim = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const emb = rows[i].embedding;
+    if (emb && emb.byteLength >= 4) {
+      dim = emb.byteLength >>> 2;
+      break;
+    }
+  }
+  if (dim === 0) {
+    slabCache.delete(modelId);
+    return null;
+  }
+
+  const chunkIds = new Int32Array(rows.length);
+  const fileIds = new Int32Array(rows.length);
+  const data = new Float32Array(rows.length * dim);
+  let validCount = 0;
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r.embedding || (r.embedding.byteLength >>> 2) !== dim) continue;
+    const vec = decodeVector(r.embedding);
+    chunkIds[validCount] = r.chunk_id;
+    fileIds[validCount] = r.file_id;
+    data.set(vec, validCount * dim);
+    validCount++;
+  }
+
+  if (validCount === 0) {
+    slabCache.delete(modelId);
+    return null;
+  }
+
+  const slab: VectorSlab = {
+    count: validCount,
+    dim,
+    chunkIds: validCount === chunkIds.length ? chunkIds : chunkIds.subarray(0, validCount),
+    fileIds: validCount === fileIds.length ? fileIds : fileIds.subarray(0, validCount),
+    data: validCount === chunkIds.length ? data : data.subarray(0, validCount * dim),
+  };
+
+  slabCache.set(modelId, { db, signature, slab });
+  return slab;
 }
 
 /**
@@ -261,6 +375,10 @@ export async function ensureChunksAndEmbeddings(
       )
       .get(modelId) as { n: number }
   ).n;
+
+  if (embeddedCount > 0) {
+    invalidateVectorSlabCache();
+  }
 
   return {
     chunked_files: chunkedFiles,

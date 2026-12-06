@@ -11,6 +11,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getDbPath, ensureDataDir } from "../util/paths.js";
 import { migrateInlineContent } from "./inline-migration.js";
+import { invalidateVectorSlabCache } from "../retrieval/vectors.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -74,6 +75,7 @@ export function createDatabase(dbPath: string): Database.Database {
   db.pragma("synchronous = NORMAL");
   db.pragma("cache_size = -32000"); // 32 MB page cache
   db.pragma("temp_store = MEMORY");
+  try { db.pragma("mmap_size = 268435456"); } catch {} // 256 MB memory-mapped I/O when supported
 
   runMigrations();
 
@@ -138,13 +140,11 @@ export function isDatabaseOpen(): boolean {
  * Close the database connection
  */
 export function closeDatabase(): void {
+  invalidateVectorSlabCache();
   if (db) {
     // Force checkpoint WAL so writes are visible to other connections/processes
     // that open the same database file (critical for Docker MCP → Web UI sharing).
-    // better-sqlite3's db.pragma() expects the body WITHOUT the "PRAGMA"
-    // keyword. The previous duplicate-keyword form threw a syntax error
-    // that the catch silently swallowed, so the checkpoint never ran —
-    // defeating the "WAL visible to other connections" guarantee.
+    try { db.pragma("optimize"); } catch {}
     try { db.pragma("wal_checkpoint(TRUNCATE)"); } catch {}
     db.close();
     db = null;

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getConflict, resolveConflict } from "kxta-core";
 import type { ConflictStrategy } from "kxta-core";
 import { ensureDbInitialized } from "@/lib/db-init";
+import { broadcastBadges } from "@/lib/websocket";
 
 const STRATEGIES: ConflictStrategy[] = ["keep-server", "keep-mine", "keep-both", "merged"];
 
@@ -92,6 +93,7 @@ export async function POST(
 
   try {
     const result = await resolveConflict(gid, { strategy: strategy as ConflictStrategy, mergedContent });
+    broadcastBadges();
     return NextResponse.json(result);
   } catch (error: any) {
     const msg = error?.message ?? "Failed to resolve conflict";
