@@ -81,6 +81,13 @@ for (const s of sources) {
   console.log(`  copied  ${s.from} -> ${s.to}`);
 }
 
+const changelogSrc = resolve(repoRoot, 'CHANGELOG.md');
+const changelogDest = resolve(bundleStandalone, 'CHANGELOG.md');
+if (existsSync(changelogSrc)) {
+  cpSync(changelogSrc, changelogDest);
+  console.log(`  copied  ${changelogSrc} -> ${changelogDest}`);
+}
+
 // Index every workspace package.json by name for workspace:* rewrites.
 function loadWorkspaceIndex() {
   const idx = new Map();

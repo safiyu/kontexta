@@ -2,6 +2,10 @@
 
 ## 8.2.3 (2026-12-06)
 
+### Added
+
+- **Redesigned About & Release Notes dialog (`AboutDialog` & `/api/about`).** Added `parseChangelog` (`apps/web/src/lib/changelog-parser.ts`) and upgraded `/api/about` to return structured release metadata (`releases`, `totalReleases`, `license`, project links) with live dev reloading and explicit `CHANGELOG.md` copying in `packages/cli/scripts/pack-bundle.mjs`. Redesigned `AboutDialog` with a compact brand header, 1-click version copy, left release selector sidebar, instant search and `Added`/`Changed`/`Fixed` category filters, semantic change badges, and high-contrast Light/Dark cards.
+
 ### Changed
 
 - **Constant SQLite statements via `json_each(?)` (`kxta-core`, `apps/web`).** Replaced dynamic `IN (?, ?, ...)` placeholder lists in `getTagsForFiles`, `GET /api/files` favorites lookup, and `ensureChunksAndEmbeddings` (`fileIds` filter) with `IN (SELECT value FROM json_each(?))` so statement-cache hit rates stay near 100% and large vaults never hit SQLite's bind-parameter limit.
