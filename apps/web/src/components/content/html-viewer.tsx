@@ -4,7 +4,7 @@ import { useTheme } from "next-themes";
 
 const DARK_FILTER = "invert(1) hue-rotate(180deg)";
 const BASE_CSS = "html{background:#fff}body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:16px;color:#111}img{max-width:100%}";
-const DARK_CSS = `html.kx-dark{filter:${DARK_FILTER}}html.kx-dark img,html.kx-dark svg,html.kx-dark video,html.kx-dark canvas,html.kx-dark picture{filter:${DARK_FILTER}}`;
+const DARK_CSS = `html.kx-dark{filter:${DARK_FILTER}}html.kx-dark img,html.kx-dark svg,html.kx-dark video,html.kx-dark canvas{filter:${DARK_FILTER}}html.kx-dark svg svg{filter:none}`;
 
 export function buildReportSrcDoc(html: string, dark: boolean): string {
   return `<!doctype html><html${dark ? ' class="kx-dark"' : ""}><head><meta charset="utf-8"><base href="/api/reports/"><style>${BASE_CSS}${DARK_CSS}</style></head><body>${html}</body></html>`;

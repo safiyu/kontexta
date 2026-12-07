@@ -32,6 +32,16 @@ describe("buildReportSrcDoc", () => {
   });
 });
 
+describe("buildReportSrcDoc media re-inversion", () => {
+  it("does not re-invert picture, so its img is not inverted three times", () => {
+    expect(buildReportSrcDoc("<p>x</p>", true)).not.toContain("kx-dark picture");
+  });
+
+  it("leaves a nested svg alone so it is not inverted twice", () => {
+    expect(buildReportSrcDoc("<p>x</p>", true)).toContain("html.kx-dark svg svg{filter:none}");
+  });
+});
+
 describe("HtmlViewer dark view", () => {
   it("renders a kx-dark srcdoc in the dark theme", () => {
     const { container } = render(<HtmlViewer html="<p>x</p>" />);
