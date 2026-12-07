@@ -1,5 +1,20 @@
 # Changelog
 
+## 8.2.4 (2026-12-07)
+
+### Added
+
+- **Dark view for HTML reports.** Reports now follow your theme. In dark mode they are darkened automatically while images and diagrams keep their original colors; in light mode they look exactly as written.
+- **Readable / Full width for notes.** A new toolbar button switches markdown notes between a comfortable reading column and the full width of the pane. Your choice is remembered.
+
+### Changed
+
+- **Wider reading column.** Markdown notes use a wider column by default, so tables and long lines fit better on large screens.
+
+### Fixed
+
+- **npm package build check.** Fixed the packaged MCP build so its smoke test can run, which had blocked the npm release.
+
 ## 8.2.3 (2026-12-06)
 
 ### Added
