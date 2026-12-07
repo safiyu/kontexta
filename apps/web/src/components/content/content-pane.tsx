@@ -112,7 +112,7 @@ interface LoadError {
 
 type PaneMode = "view" | "edit" | "split" | "history";
 
-const MD_WIDTH_STORAGE_KEY = "kontexta:md-width:v1";
+const CONTENT_WIDTH_STORAGE_KEY = "kontexta:content-width:v1";
 
 export function ContentPane({
   fileId,
@@ -132,20 +132,20 @@ export function ContentPane({
   welcomeRefreshKey = 0,
 }: ContentPaneProps) {
   const { resolvedTheme } = useTheme();
-  const [mdWidth, setMdWidth] = useState<"readable" | "full">("readable");
+  const [contentWidth, setContentWidth] = useState<"readable" | "full">("readable");
   useEffect(() => {
     try {
-      const stored = localStorage.getItem(MD_WIDTH_STORAGE_KEY);
-      if (stored === "readable" || stored === "full") setMdWidth(stored);
+      const stored = localStorage.getItem(CONTENT_WIDTH_STORAGE_KEY);
+      if (stored === "readable" || stored === "full") setContentWidth(stored);
     } catch {
       // storage unavailable: keep the readable default
     }
   }, []);
-  const toggleMdWidth = () => {
-    const next = mdWidth === "readable" ? "full" : "readable";
-    setMdWidth(next);
+  const toggleContentWidth = () => {
+    const next = contentWidth === "readable" ? "full" : "readable";
+    setContentWidth(next);
     try {
-      localStorage.setItem(MD_WIDTH_STORAGE_KEY, next);
+      localStorage.setItem(CONTENT_WIDTH_STORAGE_KEY, next);
     } catch {
       // storage unavailable: the choice lasts for this session only
     }
@@ -1049,15 +1049,15 @@ export function ContentPane({
                 </button>
               )}
 
-              {isMarkdownFile && !viewHistory && (
+              {(isMarkdownFile || isHtmlFile) && !viewHistory && (
                 <button
                   type="button"
-                  onClick={toggleMdWidth}
+                  onClick={toggleContentWidth}
                   className="hidden md:inline-flex btn btn-icon-sm"
-                  aria-label={mdWidth === "readable" ? "Full width" : "Readable width"}
-                  title={mdWidth === "readable" ? "Full width" : "Readable width"}
+                  aria-label={contentWidth === "readable" ? "Full width" : "Readable width"}
+                  title={contentWidth === "readable" ? "Full width" : "Readable width"}
                 >
-                  {mdWidth === "readable" ? <UnfoldHorizontal className="w-4 h-4" aria-hidden /> : <FoldHorizontal className="w-4 h-4" aria-hidden />}
+                  {contentWidth === "readable" ? <UnfoldHorizontal className="w-4 h-4" aria-hidden /> : <FoldHorizontal className="w-4 h-4" aria-hidden />}
                 </button>
               )}
 
@@ -1364,9 +1364,9 @@ export function ContentPane({
             {file.path.endsWith(".mmd") ? (
               <MermaidViewer source={file.content} className="p-8" filename={file.title} />
             ) : file.path.endsWith(".html") ? (
-              <HtmlViewer html={file.content} dark={reportDark} />
+              <HtmlViewer html={file.content} dark={reportDark} full={contentWidth === "full"} />
             ) : (
-              <MarkdownViewer content={file.content} className="p-8" width={mdWidth} />
+              <MarkdownViewer content={file.content} className="p-8" width={contentWidth} />
             )}
             {!file.path.endsWith(".mmd") && !file.path.endsWith(".html") && onNavigateToFile && (
               <BacklinksPanel fileId={file.id} onSelectFile={onNavigateToFile} />

@@ -10,7 +10,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
-const STORAGE_KEY = "kontexta:md-width:v1";
+const STORAGE_KEY = "kontexta:content-width:v1";
 
 let storage: ReturnType<typeof createMemoryStorage>;
 
@@ -117,10 +117,23 @@ describe("ContentPane markdown width toggle", () => {
     expect(proseClass(container)).toContain("max-w-[100ch]");
   });
 
-  it("shows no width button for an html file", async () => {
+  it("applies the width toggle to an html report", async () => {
     mockFileFetch("/kb/knowledge/html/width-doc.html", "<p>report</p>");
     render(<ContentPane fileId={42} onDelete={async () => {}} />);
-    await screen.findByTitle("report");
-    expect(screen.queryByRole("button", { name: /width/i })).toBeNull();
+    const frame = (await screen.findByTitle("report")) as HTMLIFrameElement;
+    expect(frame.getAttribute("srcdoc")).not.toMatch(/<html class="[^"]*kx-full/);
+    fireEvent.click(await screen.findByRole("button", { name: "Full width" }));
+    expect(frame.contentDocument!.documentElement.classList.contains("kx-full")).toBe(true);
+    expect(screen.getByRole("button", { name: "Readable width" })).toBeTruthy();
+    expect(storage.getItem(STORAGE_KEY)).toBe("full");
+  });
+
+  it("restores a stored full choice for an html report", async () => {
+    storage.setItem(STORAGE_KEY, "full");
+    mockFileFetch("/kb/knowledge/html/width-doc.html", "<p>report</p>");
+    render(<ContentPane fileId={42} onDelete={async () => {}} />);
+    const frame = (await screen.findByTitle("report")) as HTMLIFrameElement;
+    await screen.findByRole("button", { name: "Readable width" });
+    expect(frame.contentDocument!.documentElement.classList.contains("kx-full")).toBe(true);
   });
 });

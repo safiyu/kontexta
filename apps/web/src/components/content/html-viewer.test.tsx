@@ -42,6 +42,19 @@ describe("buildReportSrcDoc media re-inversion", () => {
   });
 });
 
+describe("buildReportSrcDoc full width", () => {
+  it("adds kx-full to the root only when full, alongside kx-dark", () => {
+    expect(buildReportSrcDoc("<p>x</p>", false, true)).toContain('<html class="kx-full">');
+    expect(buildReportSrcDoc("<p>x</p>", true, true)).toContain('<html class="kx-dark kx-full">');
+    expect(buildReportSrcDoc("<p>x</p>", true)).toContain('<html class="kx-dark">');
+    expect(buildReportSrcDoc("<p>x</p>", false)).toContain("<html>");
+  });
+
+  it("lifts the report's own max-width on its top-level elements when full", () => {
+    expect(buildReportSrcDoc("<p>x</p>", false, true)).toContain("html.kx-full body>*{max-width:none!important}");
+  });
+});
+
 describe("HtmlViewer dark view", () => {
   it("renders a kx-dark srcdoc in the dark theme", () => {
     const { container } = render(<HtmlViewer html="<p>x</p>" />);
@@ -91,6 +104,18 @@ describe("HtmlViewer dark view", () => {
     expect(isDarkRoot(frameOf(container))).toBe(false);
     rerender(<HtmlViewer html="<p>x</p>" dark />);
     expect(isDarkRoot(frameOf(container))).toBe(true);
+  });
+
+  it("renders kx-full when full is set and syncs it without reloading", () => {
+    const isFullRoot = (frame: HTMLIFrameElement) => frame.contentDocument!.documentElement.classList.contains("kx-full");
+    const { container, rerender } = render(<HtmlViewer html="<p>x</p>" dark={false} full />);
+    const before = frameOf(container).getAttribute("srcdoc");
+    expect(before).toContain('<html class="kx-full">');
+    rerender(<HtmlViewer html="<p>x</p>" dark={false} full={false} />);
+    expect(frameOf(container).getAttribute("srcdoc")).toBe(before);
+    expect(isFullRoot(frameOf(container))).toBe(false);
+    rerender(<HtmlViewer html="<p>x</p>" dark={false} full />);
+    expect(isFullRoot(frameOf(container))).toBe(true);
   });
 
   it("keeps the sandbox exactly allow-same-origin", () => {
