@@ -1,4 +1,4 @@
-import { compileSafeRegExp } from "../re2-compat.js";
+import { compileSafeRegExp } from "../safe-regex.js";
 import type { ParamDef } from "./types.js";
 
 const SAFE_INT_MIN = Number.MIN_SAFE_INTEGER;

@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 // resolve() then prepends the current drive, yielding "D:\D:\...".
 const REPO = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const SERVER = join(REPO, "apps/mcp/dist/index.js");
-const { buildLinePreFilter } = await import(new URL("./dist/re2-compat.js", import.meta.url));
+const { buildLinePreFilter } = await import(new URL("./dist/safe-regex.js", import.meta.url));
 
 // Use a fresh temp dataDir so we don't pollute the user's KB.
 const DATA_DIR = mkdtempSync(join(tmpdir(), "kontexta-test-"));
