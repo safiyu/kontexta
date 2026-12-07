@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Dark view for HTML reports.** Reports now follow your theme. In dark mode they are darkened automatically while images and diagrams keep their original colors; in light mode they look exactly as written.
+- **Dark view for HTML reports.** Reports now follow your theme. In dark mode they are darkened automatically while images and diagrams keep their original colors; in light mode they look exactly as written. A toolbar button switches a report between its original and dark look.
 - **Readable / Full width for notes.** A new toolbar button switches markdown notes between a comfortable reading column and the full width of the pane. Your choice is remembered.
 
 ### Changed

@@ -14,8 +14,9 @@ function syncDarkClass(frame: HTMLIFrameElement | null, dark: boolean) {
   frame?.contentDocument?.documentElement.classList.toggle("kx-dark", dark);
 }
 
-export function HtmlViewer({ html }: { html: string }) {
-  const dark = useTheme().resolvedTheme !== "light";
+export function HtmlViewer({ html, dark: darkOverride }: { html: string; dark?: boolean }) {
+  const appDark = useTheme().resolvedTheme !== "light";
+  const dark = darkOverride ?? appDark;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const darkRef = useRef(dark);
   darkRef.current = dark;

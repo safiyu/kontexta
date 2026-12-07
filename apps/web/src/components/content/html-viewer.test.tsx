@@ -72,6 +72,27 @@ describe("HtmlViewer dark view", () => {
     expect(isDarkRoot(frameOf(container))).toBe(true);
   });
 
+  it("lets the dark prop override the app theme", () => {
+    const { container } = render(<HtmlViewer html="<p>x</p>" dark={false} />);
+    expect(frameOf(container).getAttribute("srcdoc")).not.toContain('class="kx-dark"');
+  });
+
+  it("darkens in the light theme when dark is true", () => {
+    theme.current = "light";
+    const { container } = render(<HtmlViewer html="<p>x</p>" dark />);
+    expect(frameOf(container).getAttribute("srcdoc")).toContain('class="kx-dark"');
+  });
+
+  it("keeps srcdoc and syncs the class when the dark prop flips", () => {
+    const { container, rerender } = render(<HtmlViewer html="<p>x</p>" dark />);
+    const before = frameOf(container).getAttribute("srcdoc");
+    rerender(<HtmlViewer html="<p>x</p>" dark={false} />);
+    expect(frameOf(container).getAttribute("srcdoc")).toBe(before);
+    expect(isDarkRoot(frameOf(container))).toBe(false);
+    rerender(<HtmlViewer html="<p>x</p>" dark />);
+    expect(isDarkRoot(frameOf(container))).toBe(true);
+  });
+
   it("keeps the sandbox exactly allow-same-origin", () => {
     const { container } = render(<HtmlViewer html="<p>x</p>" />);
     expect(frameOf(container).getAttribute("sandbox")).toBe("allow-same-origin");

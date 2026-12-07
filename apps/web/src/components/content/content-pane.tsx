@@ -12,8 +12,10 @@ import {
   ListTree,
   Maximize2,
   Minimize2,
+  Moon,
   Pencil,
   Search,
+  Sun,
   UnfoldHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -148,6 +150,12 @@ export function ContentPane({
       // storage unavailable: the choice lasts for this session only
     }
   };
+  const [htmlDark, setHtmlDark] = useState<boolean | null>(null);
+  const reportDark = htmlDark ?? resolvedTheme !== "light";
+  useEffect(() => {
+    // an app theme change drops the manual report override so reports follow the app again
+    setHtmlDark(null);
+  }, [resolvedTheme]);
   const [file, setFile] = useState<File | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [editing, setEditing] = useState(false);
@@ -1029,6 +1037,18 @@ export function ContentPane({
                 </div>
               )}
 
+              {isHtmlFile && !viewHistory && (
+                <button
+                  type="button"
+                  onClick={() => setHtmlDark(!reportDark)}
+                  className="btn btn-icon-sm"
+                  aria-label={reportDark ? "Show original" : "Darken report"}
+                  title={reportDark ? "Show original" : "Darken report"}
+                >
+                  {reportDark ? <Sun className="w-4 h-4" aria-hidden /> : <Moon className="w-4 h-4" aria-hidden />}
+                </button>
+              )}
+
               {isMarkdownFile && !viewHistory && (
                 <button
                   type="button"
@@ -1344,7 +1364,7 @@ export function ContentPane({
             {file.path.endsWith(".mmd") ? (
               <MermaidViewer source={file.content} className="p-8" filename={file.title} />
             ) : file.path.endsWith(".html") ? (
-              <HtmlViewer html={file.content} />
+              <HtmlViewer html={file.content} dark={reportDark} />
             ) : (
               <MarkdownViewer content={file.content} className="p-8" width={mdWidth} />
             )}
