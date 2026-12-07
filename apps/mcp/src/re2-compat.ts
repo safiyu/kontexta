@@ -169,6 +169,18 @@ export function compileSafeRegExp(pattern: string, flags = ""): RegExp {
   return new RegExp(pattern, flags);
 }
 
+const CROSS_LINE_TOKEN_RE = /\(\?|\[\^|\\[sSWDnrvf]|\\x0[aAdD]|\\u000[aAdD]|\\c[jJmM]/;
+
+/**
+ * Build a multiline whole-file prefilter regex ONLY when the pattern cannot
+ * match across newlines (prevents quadratic backtracking on negated classes
+ * like `[^q]*` or `\s*` and avoids lookaround edge cases).
+ */
+export function buildLinePreFilter(pattern: string, caseInsensitive = false): RegExp | null {
+  if (CROSS_LINE_TOKEN_RE.test(pattern)) return null;
+  return compileSafeRegExp(pattern, caseInsensitive ? "im" : "m");
+}
+
 export default class SafeRegExp extends RegExp {
   constructor(pattern: string, flags?: string) {
     assertSafeRegexPattern(pattern);

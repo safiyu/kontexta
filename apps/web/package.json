@@ -1,6 +1,6 @@
 {
   "name": "kxta-web",
-  "version": "8.2.1",
+  "version": "8.2.3",
   "private": true,
   "scripts": {
     "dev": "next dev -p 23002",

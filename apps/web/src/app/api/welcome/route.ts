@@ -8,7 +8,7 @@ import {
 } from "kxta-core";
 import { checkAuth } from "@/lib/auth";
 import { ensureDbInitialized } from "@/lib/db-init";
-import { actionsCache, getActionsFingerprint } from "@/lib/route-cache";
+import { actionsCache, getActionsFingerprint, getFilesFingerprint, welcomeStatsCache } from "@/lib/route-cache";
 
 export interface WelcomeVaultStats {
   total_files: number;
@@ -77,6 +77,16 @@ function safeFileSize(path: string): number {
   }
 }
 
+interface CachedVaultAgg {
+  total_files: number;
+  kb_files: number;
+  project_files: number;
+  project_count: number;
+  tag_count: number;
+  total_content_bytes: number;
+  est_tokens: number;
+}
+
 function collectVaultStats(): WelcomeVaultStats {
   const stats: WelcomeVaultStats = {
     total_files: 0,
@@ -94,55 +104,67 @@ function collectVaultStats(): WelcomeVaultStats {
 
   try {
     const db = getDatabase();
-    const fileAgg = db
-      .prepare(
-        `SELECT
-           COUNT(*) AS total_files,
-           COALESCE(SUM(CASE WHEN f.project_id IS NULL THEN 1 ELSE 0 END), 0) AS kb_files,
-           COALESCE(SUM(CASE WHEN f.project_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS project_files,
-           COALESCE(SUM(LENGTH(CAST(COALESCE(f.content, fts.content) AS BLOB))), 0) AS total_bytes,
-           COALESCE(SUM(LENGTH(COALESCE(f.content, fts.content))), 0) AS total_chars
-         FROM files f
-         LEFT JOIN fts_index fts ON fts.rowid = f.id`,
-      )
-      .get() as {
-        total_files: number;
-        kb_files: number;
-        project_files: number;
-        total_bytes: number;
-        total_chars: number;
+    const fp = getFilesFingerprint(db);
+    let agg = welcomeStatsCache.get(fp) as CachedVaultAgg | undefined;
+    if (!agg) {
+      const fileAgg = db
+        .prepare(
+          `SELECT
+             COUNT(*) AS total_files,
+             COALESCE(SUM(CASE WHEN f.project_id IS NULL THEN 1 ELSE 0 END), 0) AS kb_files,
+             COALESCE(SUM(CASE WHEN f.project_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS project_files,
+             COALESCE(SUM(LENGTH(CAST(COALESCE(f.content, fts.content) AS BLOB))), 0) AS total_bytes,
+             COALESCE(SUM(LENGTH(COALESCE(f.content, fts.content))), 0) AS total_chars
+           FROM files f
+           LEFT JOIN fts_index fts ON fts.rowid = f.id`,
+        )
+        .get() as {
+          total_files: number;
+          kb_files: number;
+          project_files: number;
+          total_bytes: number;
+          total_chars: number;
+        };
+
+      let totalBytes = Number(fileAgg?.total_bytes ?? 0);
+      let totalChars = Number(fileAgg?.total_chars ?? 0);
+
+      // Fallback for any indexed reference files missing both inline content and FTS body
+      const missingBodyRows = db
+        .prepare(
+          `SELECT f.path FROM files f
+           LEFT JOIN fts_index fts ON fts.rowid = f.id
+           WHERE f.content IS NULL AND fts.content IS NULL`,
+        )
+        .all() as Array<{ path: string }>;
+      for (const row of missingBodyRows) {
+        const sz = safeFileSize(row.path);
+        totalBytes += sz;
+        totalChars += sz;
+      }
+
+      let estTokens = 0;
+      if (totalBytes > 0) {
+        const mostlyAscii = totalChars > totalBytes * 0.7;
+        estTokens = Math.max(1, Math.ceil(totalBytes / (mostlyAscii ? 4 : 3)));
+      }
+
+      const projRow = db.prepare("SELECT COUNT(*) AS n FROM projects").get() as { n: number };
+      const tagRow = db.prepare("SELECT COUNT(*) AS n FROM tags").get() as { n: number };
+
+      agg = {
+        total_files: Number(fileAgg?.total_files ?? 0),
+        kb_files: Number(fileAgg?.kb_files ?? 0),
+        project_files: Number(fileAgg?.project_files ?? 0),
+        project_count: Number(projRow?.n ?? 0),
+        tag_count: Number(tagRow?.n ?? 0),
+        total_content_bytes: totalBytes,
+        est_tokens: estTokens,
       };
-
-    stats.total_files = Number(fileAgg?.total_files ?? 0);
-    stats.kb_files = Number(fileAgg?.kb_files ?? 0);
-    stats.project_files = Number(fileAgg?.project_files ?? 0);
-    let totalBytes = Number(fileAgg?.total_bytes ?? 0);
-    let totalChars = Number(fileAgg?.total_chars ?? 0);
-
-    // Fallback for any indexed reference files missing both inline content and FTS body
-    const missingBodyRows = db
-      .prepare(
-        `SELECT f.path FROM files f
-         LEFT JOIN fts_index fts ON fts.rowid = f.id
-         WHERE f.content IS NULL AND fts.content IS NULL`,
-      )
-      .all() as Array<{ path: string }>;
-    for (const row of missingBodyRows) {
-      const sz = safeFileSize(row.path);
-      totalBytes += sz;
-      totalChars += sz;
+      welcomeStatsCache.set(fp, agg);
     }
 
-    stats.total_content_bytes = totalBytes;
-    if (stats.total_content_bytes > 0) {
-      const mostlyAscii = totalChars > stats.total_content_bytes * 0.7;
-      stats.est_tokens = Math.max(1, Math.ceil(stats.total_content_bytes / (mostlyAscii ? 4 : 3)));
-    }
-
-    const projRow = db.prepare("SELECT COUNT(*) AS n FROM projects").get() as { n: number };
-    const tagRow = db.prepare("SELECT COUNT(*) AS n FROM tags").get() as { n: number };
-    stats.project_count = Number(projRow?.n ?? 0);
-    stats.tag_count = Number(tagRow?.n ?? 0);
+    Object.assign(stats, agg);
 
     const dbPath = getDbPath();
     stats.db_size_bytes =
@@ -204,7 +226,14 @@ export async function GET(request: NextRequest) {
     conflicts = findConflicts({ from, to }).conflicts.slice(0, MAX_CONFLICTS);
   } catch {}
 
-  const entityName = (id: number) => getEntity(id)?.name ?? `#${id}`;
+  const entityNames = new Map<number, string>();
+  const entityName = (id: number): string => {
+    const cached = entityNames.get(id);
+    if (cached !== undefined) return cached;
+    const resolved = getEntity(id)?.name ?? `#${id}`;
+    entityNames.set(id, resolved);
+    return resolved;
+  };
 
   const stats = collectVaultStats();
 

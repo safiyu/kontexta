@@ -73,7 +73,7 @@ import {
   hybridSearch,
   analyzeKnowledgeHygiene,
 } from "kxta-core";
-import { compileSafeRegExp } from "./re2-compat.js";
+import { buildLinePreFilter, compileSafeRegExp } from "./re2-compat.js";
 import { isAbsolute, join, relative, resolve, sep, dirname } from "node:path";
 import os from "node:os";
 import { statSync, lstatSync, openSync, readSync, closeSync, readFileSync, readdirSync, existsSync, realpathSync } from "node:fs";
@@ -990,7 +990,7 @@ server.tool(
           const ftsQuery = `"${escFts} md" OR ${escFts}`;
           const candidates = db
             .prepare(
-              `SELECT files.id, files.title, files.path, files.content
+              `SELECT files.id, files.title, files.path, COALESCE(files.content, fts_index.content) AS content
                FROM fts_index
                JOIN files ON files.id = fts_index.rowid
                WHERE fts_index MATCH ? AND files.id != ?
@@ -1104,6 +1104,7 @@ server.tool(
 
       const fileCap = max_files ?? 500;
       const perFileCap = max_matches_per_file ?? 10;
+      const preFilterRe = buildLinePreFilter(pattern, Boolean(case_insensitive));
       const db = getDatabase();
 
       const whereParts: string[] = [];
@@ -1133,6 +1134,7 @@ server.tool(
         } else {
           try { content = readFileSync(r.path, "utf8"); } catch { continue; }
         }
+        if (preFilterRe && !preFilterRe.test(content)) continue;
         const lines = content.split("\n");
         const fileHits: { line: number; text: string }[] = [];
         for (let i = 0; i < lines.length; i++) {

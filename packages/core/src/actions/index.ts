@@ -15,6 +15,7 @@ import type {
   HarvestedItem,
   HarvestedItemKind,
   OpenActionsCount,
+  ParsedActionLine,
   ResolveActionInput,
   ResolveActionResult,
 } from "./types.js";
@@ -26,6 +27,34 @@ const ALLOWED_EXTENSIONS = new Set(["", ".md", ".markdown", ".txt"]);
 const DEFAULT_STALE_DAYS = 14;
 const DEFAULT_LIMIT = 500;
 const MAX_LIMIT = 2000;
+const MAX_PARSED_ACTIONS_CACHE = 4096;
+
+// Only KB `local` files are cached (keyed by file_id + SQLite content_hash,
+// which updates atomically with files.content). Project `reference` files
+// keep live disk reads + fresh parsing so external edits never drift or trip LINE_CONFLICT.
+const parsedActionsCache = new Map<string, ParsedActionLine[]>();
+
+export function clearParsedActionsCache(): void {
+  parsedActionsCache.clear();
+}
+
+function getOrParseLocalActions(fileId: number, contentHash: string, content: string): ParsedActionLine[] {
+  const key = `${fileId}:${contentHash}`;
+  const cached = parsedActionsCache.get(key);
+  if (cached !== undefined) {
+    // Refresh insertion order for LRU eviction.
+    parsedActionsCache.delete(key);
+    parsedActionsCache.set(key, cached);
+    return cached;
+  }
+  const parsed = parseMarkdownActions(content);
+  if (parsedActionsCache.size >= MAX_PARSED_ACTIONS_CACHE) {
+    const oldest = parsedActionsCache.keys().next().value;
+    if (oldest !== undefined) parsedActionsCache.delete(oldest);
+  }
+  parsedActionsCache.set(key, parsed);
+  return parsed;
+}
 
 export class ActionLineConflictError extends Error {
   readonly code = "LINE_CONFLICT";
@@ -43,6 +72,7 @@ interface ActionFileRow {
   project_name: string | null;
   storage_type: StorageType;
   content_class: ContentClass | null;
+  content_hash: string | null;
   content: string | null;
   updated_at: string;
 }
@@ -169,7 +199,7 @@ function collectScopedItems(options: HarvestActionsOptions = {}): {
   const rows = db
     .prepare(
       `SELECT f.id, f.path, f.title, f.project_id, p.name AS project_name,
-              f.storage_type, f.content_class, f.content, f.updated_at
+              f.storage_type, f.content_class, f.content_hash, f.content, f.updated_at
        FROM files f
        LEFT JOIN projects p ON p.id = f.project_id
        ${whereClause}
@@ -193,7 +223,10 @@ function collectScopedItems(options: HarvestActionsOptions = {}): {
     const content = loadFileText(row);
     if (!content) continue;
 
-    const parsedLines = parseMarkdownActions(content);
+    const parsedLines =
+      row.storage_type === "local" && row.content_hash
+        ? getOrParseLocalActions(row.id, row.content_hash, content)
+        : parseMarkdownActions(content);
     if (parsedLines.length === 0) continue;
 
     const fileTags = tagMap.get(row.id) ?? [];

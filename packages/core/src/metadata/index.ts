@@ -780,16 +780,15 @@ export function getTagsForFiles(fileIds: number[]): Map<number, string[]> {
   const out = new Map<number, string[]>();
   if (fileIds.length === 0) return out;
   const db = getDatabase();
-  const placeholders = fileIds.map(() => "?").join(",");
   const rows = db
     .prepare(
       `SELECT ft.file_id AS file_id, t.name AS name
        FROM file_tags ft
        JOIN tags t ON t.id = ft.tag_id
-       WHERE ft.file_id IN (${placeholders})
+       WHERE ft.file_id IN (SELECT value FROM json_each(?))
        ORDER BY t.name ASC`
     )
-    .all(...fileIds) as { file_id: number; name: string }[];
+    .all(JSON.stringify(fileIds)) as { file_id: number; name: string }[];
   for (const r of rows) {
     const arr = out.get(r.file_id);
     if (arr) arr.push(r.name);

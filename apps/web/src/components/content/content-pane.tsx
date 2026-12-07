@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
-import { MarkdownViewer, createHeadingSlugger } from "./markdown-viewer";
+import { MarkdownViewer, extractMarkdownHeadings } from "./markdown-viewer";
 import { MermaidViewer } from "./mermaid-viewer";
 import { HtmlViewer } from "./html-viewer";
 import { HtmlEditor } from "./html-editor";
@@ -155,6 +155,7 @@ export function ContentPane({
   const [tocOpen, setTocOpen] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const tocRef = useRef<HTMLDivElement>(null);
+  const viewerScrollRef = useRef<HTMLDivElement>(null);
   const copiedIdTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savingRef = useRef(false);
 
@@ -409,27 +410,36 @@ export function ContentPane({
     return () => controller.abort();
   }, [fileId]);
 
-  const headings = useMemo(() => {
-    if (!isMarkdownFile || !file?.content) return [];
-    const lines = file.content.split("\n");
-    const items: Array<{ level: number; text: string; id: string }> = [];
-    const slugger = createHeadingSlugger();
-    let inFence = false;
-    for (const line of lines) {
-      if (/^```/.test(line.trim())) {
-        inFence = !inFence;
-        continue;
+  const headings = useMemo(
+    () => (!isMarkdownFile || !file?.content ? [] : extractMarkdownHeadings(file.content)),
+    [isMarkdownFile, file?.content],
+  );
+
+  const scrollToHeading = useCallback((id: string) => {
+    setTocOpen(false);
+    const container = viewerScrollRef.current;
+    const target = container
+      ? Array.from(container.querySelectorAll<HTMLElement>("h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]")).find(
+          (el) => el.id === id,
+        )
+      : document.getElementById(id);
+    if (!target) return;
+
+    if (container && container.scrollHeight > container.clientHeight) {
+      const top = Math.max(
+        0,
+        container.scrollTop + (target.getBoundingClientRect().top - container.getBoundingClientRect().top) - 24,
+      );
+      if (typeof container.scrollTo === "function") {
+        container.scrollTo({ top, behavior: "smooth" });
+      } else {
+        container.scrollTop = top;
       }
-      if (inFence) continue;
-      const m = /^(#{1,3})\s+(.+?)\s*$/.exec(line);
-      if (m) {
-        const text = m[2].replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*_`~]/g, "").trim();
-        const id = slugger(text);
-        if (text && id) items.push({ level: m[1].length, text, id });
-      }
+      return;
     }
-    return items;
-  }, [isMarkdownFile, file?.content]);
+
+    target.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, []);
 
   const tagSuggestions = useMemo(() => {
     if (!file) return [];
@@ -985,10 +995,7 @@ export function ContentPane({
                         <button
                           key={`${h.id}-${i}`}
                           type="button"
-                          onClick={() => {
-                            document.getElementById(h.id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-                            setTocOpen(false);
-                          }}
+                          onClick={() => scrollToHeading(h.id)}
                           style={{ paddingLeft: `${(h.level - 1) * 10 + 10}px` }}
                           className="w-full text-left py-1.5 pr-2.5 rounded-md text-xs text-[var(--text-secondary)] hover:bg-[var(--accent-soft)] hover:text-[var(--text-primary)] truncate transition-colors"
                         >
@@ -1299,7 +1306,7 @@ export function ContentPane({
             </div>
           </div>
         ) : (
-          <div className="h-full overflow-auto">
+          <div ref={viewerScrollRef} className="h-full overflow-auto">
             {file.path.endsWith(".mmd") ? (
               <MermaidViewer source={file.content} className="p-8" filename={file.title} />
             ) : file.path.endsWith(".html") ? (
