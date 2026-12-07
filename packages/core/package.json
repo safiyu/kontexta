@@ -1,6 +1,6 @@
 {
   "name": "kxta-core",
-  "version": "8.2.3",
+  "version": "8.2.4",
   "description": "Core context and command engines for Kontexta",
   "private": true,
   "type": "module",

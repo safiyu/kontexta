@@ -7,9 +7,19 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { MermaidViewer } from "./mermaid-viewer";
 
+export type MarkdownWidth = "narrow" | "readable" | "full";
+
+// Literal class strings so Tailwind can see them.
+const WIDTH_CLASS: Record<MarkdownWidth, string> = {
+  narrow: "max-w-[74ch]",
+  readable: "max-w-[100ch]",
+  full: "max-w-none",
+};
+
 interface MarkdownViewerProps {
   content: string;
   className?: string;
+  width?: MarkdownWidth;
 }
 
 export interface MarkdownHeading {
@@ -187,10 +197,10 @@ const MARKDOWN_COMPONENTS: Components = {
   },
 };
 
-export const MarkdownViewer = memo(function MarkdownViewer({ content, className }: MarkdownViewerProps) {
+export const MarkdownViewer = memo(function MarkdownViewer({ content, className, width = "narrow" }: MarkdownViewerProps) {
   return (
     <div
-      className={`prose dark:prose-invert max-w-[74ch] mx-auto text-[var(--text-primary)] prose-p:leading-relaxed prose-pre:bg-[var(--bg-secondary)] prose-pre:border prose-pre:border-[var(--border)] prose-code:text-[var(--prose-heading-accent)] prose-a:text-[var(--accent)] prose-a:no-underline hover:prose-a:underline prose-th:border-[var(--border)] prose-td:border-[var(--border)] prose-hr:border-[var(--border)] ${className || ""}`}
+      className={`prose dark:prose-invert ${WIDTH_CLASS[width]} mx-auto text-[var(--text-primary)] prose-p:leading-relaxed prose-pre:bg-[var(--bg-secondary)] prose-pre:border prose-pre:border-[var(--border)] prose-code:text-[var(--prose-heading-accent)] prose-a:text-[var(--accent)] prose-a:no-underline hover:prose-a:underline prose-th:border-[var(--border)] prose-td:border-[var(--border)] prose-hr:border-[var(--border)] ${className || ""}`}
     >
       <ReactMarkdown
         remarkPlugins={REMARK_PLUGINS}

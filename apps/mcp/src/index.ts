@@ -73,7 +73,7 @@ import {
   hybridSearch,
   analyzeKnowledgeHygiene,
 } from "kxta-core";
-import { buildLinePreFilter, compileSafeRegExp } from "./re2-compat.js";
+import { buildLinePreFilter, compileSafeRegExp } from "./safe-regex.js";
 import { isAbsolute, join, relative, resolve, sep, dirname } from "node:path";
 import os from "node:os";
 import { statSync, lstatSync, openSync, readSync, closeSync, readFileSync, readdirSync, existsSync, realpathSync } from "node:fs";
