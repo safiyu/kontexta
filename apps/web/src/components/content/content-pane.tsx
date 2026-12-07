@@ -7,12 +7,14 @@ import {
   Columns2,
   Copy,
   Eye,
+  FoldHorizontal,
   History as HistoryIcon,
   ListTree,
   Maximize2,
   Minimize2,
   Pencil,
   Search,
+  UnfoldHorizontal,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
@@ -108,6 +110,8 @@ interface LoadError {
 
 type PaneMode = "view" | "edit" | "split" | "history";
 
+const MD_WIDTH_STORAGE_KEY = "kontexta:md-width:v1";
+
 export function ContentPane({
   fileId,
   onDelete,
@@ -126,6 +130,24 @@ export function ContentPane({
   welcomeRefreshKey = 0,
 }: ContentPaneProps) {
   const { resolvedTheme } = useTheme();
+  const [mdWidth, setMdWidth] = useState<"readable" | "full">("readable");
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(MD_WIDTH_STORAGE_KEY);
+      if (stored === "readable" || stored === "full") setMdWidth(stored);
+    } catch {
+      // storage unavailable: keep the readable default
+    }
+  }, []);
+  const toggleMdWidth = () => {
+    const next = mdWidth === "readable" ? "full" : "readable";
+    setMdWidth(next);
+    try {
+      localStorage.setItem(MD_WIDTH_STORAGE_KEY, next);
+    } catch {
+      // storage unavailable: the choice lasts for this session only
+    }
+  };
   const [file, setFile] = useState<File | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [editing, setEditing] = useState(false);
@@ -1007,6 +1029,18 @@ export function ContentPane({
                 </div>
               )}
 
+              {isMarkdownFile && !viewHistory && (
+                <button
+                  type="button"
+                  onClick={toggleMdWidth}
+                  className="hidden md:inline-flex btn btn-icon-sm"
+                  aria-label={mdWidth === "readable" ? "Full width" : "Readable width"}
+                  title={mdWidth === "readable" ? "Full width" : "Readable width"}
+                >
+                  {mdWidth === "readable" ? <UnfoldHorizontal className="w-4 h-4" aria-hidden /> : <FoldHorizontal className="w-4 h-4" aria-hidden />}
+                </button>
+              )}
+
               {onToggleFocus && (
                 <button
                   type="button"
@@ -1312,7 +1346,7 @@ export function ContentPane({
             ) : file.path.endsWith(".html") ? (
               <HtmlViewer html={file.content} />
             ) : (
-              <MarkdownViewer content={file.content} className="p-8" />
+              <MarkdownViewer content={file.content} className="p-8" width={mdWidth} />
             )}
             {!file.path.endsWith(".mmd") && !file.path.endsWith(".html") && onNavigateToFile && (
               <BacklinksPanel fileId={file.id} onSelectFile={onNavigateToFile} />
