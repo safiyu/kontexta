@@ -9,6 +9,11 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push: mockPush,
   }),
+  usePathname: () => "/hygiene",
+}));
+
+vi.mock("next-themes", () => ({
+  useTheme: () => ({ theme: "dark", setTheme: vi.fn() }),
 }));
 
 beforeEach(() => {
@@ -22,7 +27,7 @@ afterEach(() => {
 });
 
 describe("HygieneClient", () => {
-  it("renders hygiene report tabs, navigates to /?file=<id>, and triggers embedding backfill", async () => {
+  it("renders unified tabs, toggles How it works, navigates to /?file=<id>, and triggers indexing", async () => {
     const sampleReport = {
       summary: {
         duplicates_count: 1,
@@ -73,22 +78,73 @@ describe("HygieneClient", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/92% similar/)).toBeTruthy();
-      expect(screen.getByText("50%")).toBeTruthy();
+      expect(screen.getByText(/50%/)).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Stale References/i }));
+    fireEvent.click(screen.getByRole("button", { name: "How it works" }));
+    expect(screen.getByLabelText("How Knowledge Hygiene works")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Doc A \(#10\)/i }));
+    expect(mockPush).toHaveBeenCalledWith("/?file=10");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Broken File Links/i }));
     expect(screen.getByText("src/old.ts")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: /Open in Vault/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Outdated Spec · line 14/i }));
     expect(mockPush).toHaveBeenCalledWith("/?file=21");
 
-    fireEvent.click(screen.getByRole("button", { name: /Build Embeddings/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Index Notes$/i }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith("/api/hygiene", { method: "POST" });
     });
   });
 
-  it("supports 1-click suggestion replace, dismissal, and Compare & Merge modal actions", async () => {
+  it("shows an actionable Scan & Index Notes CTA inside the unindexed empty state", async () => {
+    const emptyReport = {
+      summary: {
+        duplicates_count: 0,
+        dictionary_overlaps_count: 0,
+        stale_references_count: 0,
+      },
+      embedding_stats: {
+        total_files: 3,
+        chunked_files: 0,
+        total_chunks: 0,
+        embedded_chunks: 0,
+        model_id: "Xenova/all-MiniLM-L6-v2",
+      },
+      duplicates: [],
+      dictionary_overlaps: [],
+      stale_references: [],
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => emptyReport })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ chunked_files: 3, embedded_chunks: 5, pending_chunks: 0, model_available: true }),
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => emptyReport });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<HygieneClient />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Notes haven't been indexed for similarity yet")).toBeTruthy();
+    });
+
+    const scanButtons = screen.getAllByRole("button", { name: /Scan & Index Notes/i });
+    expect(scanButtons.length).toBe(1);
+    fireEvent.click(scanButtons[0]);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith("/api/hygiene", { method: "POST" });
+    });
+  });
+
+  it("supports Ignore, Compare & Merge modal, active-branch notice, and 1-click Replace", async () => {
     const sampleReport = {
       summary: {
         duplicates_count: 1,
@@ -146,11 +202,25 @@ describe("HygieneClient", () => {
 
     render(<HygieneClient />);
 
+    // Ignore pair on card
+    fireEvent.click(await screen.findByRole("button", { name: /^Ignore$/i }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/hygiene/resolve",
+        expect.objectContaining({
+          method: "POST",
+          body: expect.stringContaining('"action":"dismiss"'),
+        })
+      );
+    });
+
     // Open Compare & Merge modal and trigger Save Merged
-    fireEvent.click(await screen.findByRole("button", { name: /Compare & Merge/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Compare & Merge/i }));
     await waitFor(() => {
       expect(screen.getByText("Content A")).toBeTruthy();
       expect(screen.getByText("Content B")).toBeTruthy();
+      expect(screen.getByText("Keep")).toBeTruthy();
+      expect(screen.getByText("Will Delete")).toBeTruthy();
     });
     fireEvent.click(screen.getByRole("button", { name: /Save Merged & Delete #11/i }));
     await waitFor(() => {
@@ -163,8 +233,8 @@ describe("HygieneClient", () => {
       );
     });
 
-    // Switch to Stale References and verify active-branch disclaimer + 1-click suggestion Replace
-    fireEvent.click(screen.getByRole("button", { name: /Stale References/i }));
+    // Switch to Broken File Links and verify active-branch disclaimer + 1-click suggestion Replace
+    fireEvent.click(screen.getByRole("tab", { name: /Broken File Links/i }));
     expect(screen.getByRole("note")).toBeTruthy();
     expect(screen.getByText(/currently checked-out working tree/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Replace → src\/new\.ts/i }));

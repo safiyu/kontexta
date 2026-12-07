@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import type { CalendarEntity, HarvestActionsResult, HarvestedItem } from "kxta-core";
 import { AppRail } from "@/components/layout/app-rail";
 import { Dialog } from "@/components/ui/dialog";
+import { ActionContextDrawer } from "@/components/actions/action-context-drawer";
 
 type StatusTab = "open" | "attention" | "done" | "dismissed";
 type GroupBy = "file" | "project" | "owner" | "due";
@@ -103,13 +104,92 @@ export function ActionsClient() {
   const [calendarEntities, setCalendarEntities] = useState<CalendarEntity[]>([]);
   const [promoting, setPromoting] = useState(false);
 
+  // Note Context Drawer state
+  const [previewItem, setPreviewItem] = useState<HarvestedItem | null>(null);
+  const [previewContent, setPreviewContent] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
   const abortRef = useRef<AbortController | null>(null);
+  const previewAbortRef = useRef<AbortController | null>(null);
+  const fileCacheRef = useRef<Map<number, string>>(new Map());
+  const previewItemRef = useRef<HarvestedItem | null>(null);
+  previewItemRef.current = previewItem;
+
+  const loadPreviewFile = useCallback(async (fileId: number, force = false) => {
+    if (!force && fileCacheRef.current.has(fileId)) {
+      previewAbortRef.current?.abort();
+      setPreviewContent(fileCacheRef.current.get(fileId) ?? "");
+      setPreviewError(null);
+      setPreviewLoading(false);
+      return;
+    }
+
+    previewAbortRef.current?.abort();
+    const controller = new AbortController();
+    previewAbortRef.current = controller;
+    setPreviewLoading(true);
+    setPreviewError(null);
+    if (!force) setPreviewContent(null);
+
+    try {
+      const res = await fetch(`/api/files/${fileId}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.error ?? `HTTP ${res.status}`);
+      }
+      const fileData = await res.json();
+      if (previewAbortRef.current !== controller || controller.signal.aborted) return;
+      const content = typeof fileData?.content === "string" ? fileData.content : "";
+      fileCacheRef.current.set(fileId, content);
+      setPreviewContent(content);
+    } catch (e: any) {
+      if (e?.name === "AbortError" || controller.signal.aborted) return;
+      setPreviewError(e?.message ?? "Failed to load source note");
+    } finally {
+      if (previewAbortRef.current === controller && !controller.signal.aborted) {
+        setPreviewLoading(false);
+      }
+    }
+  }, []);
+
+  const openPreview = useCallback(
+    (item: HarvestedItem) => {
+      setPreviewItem(item);
+      void loadPreviewFile(item.file_id, false);
+    },
+    [loadPreviewFile],
+  );
+
+  const closePreview = useCallback(() => {
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
+    setPreviewItem(null);
+    setPreviewContent(null);
+    setPreviewError(null);
+    setPreviewLoading(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      previewAbortRef.current?.abort();
+    };
+  }, []);
 
   const fetchActions = useCallback(async (forceRefresh = false) => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
+    if (forceRefresh) {
+      fileCacheRef.current.clear();
+      if (previewItemRef.current) {
+        void loadPreviewFile(previewItemRef.current.file_id, true);
+      }
+    }
     try {
       const params = new URLSearchParams();
       params.set("status", "all");
@@ -132,7 +212,7 @@ export function ActionsClient() {
         setLoading(false);
       }
     }
-  }, [includeJournal]);
+  }, [includeJournal, loadPreviewFile]);
 
   useEffect(() => {
     void fetchActions(false);
@@ -149,7 +229,7 @@ export function ActionsClient() {
     item: HarvestedItem,
     operation: "complete" | "reopen" | "answer" | "dismiss" | "undismiss",
     extra?: { answer?: string; reason?: string },
-  ) => {
+  ): Promise<boolean> => {
     setBusyKey(item.item_key);
     try {
       const body =
@@ -172,7 +252,7 @@ export function ActionsClient() {
       if (res.status === 409) {
         toast.error("Source note changed — refreshing actions list");
         await fetchActions(true);
-        return;
+        return false;
       }
       if (!res.ok) {
         throw new Error(json?.error ?? `HTTP ${res.status}`);
@@ -194,8 +274,10 @@ export function ActionsClient() {
 
       notifyActionsChanged();
       await fetchActions(true);
+      return true;
     } catch (e: any) {
       toast.error(e?.message ?? "Action update failed");
+      return false;
     } finally {
       setBusyKey(null);
     }
@@ -391,6 +473,13 @@ export function ActionsClient() {
   };
 
   const summary = data?.summary;
+  const activePreviewItem = useMemo(() => {
+    if (!previewItem) return null;
+    const match =
+      data?.items.find((i) => i.item_key === previewItem.item_key) ??
+      data?.items.find((i) => i.file_id === previewItem.file_id && i.line === previewItem.line);
+    return match ?? previewItem;
+  }, [previewItem, data]);
   const attentionCount = summary?.attention_total ?? 0;
   const vaultHasZeroItems =
     summary !== undefined &&
@@ -881,7 +970,14 @@ export function ActionsClient() {
                             ? "Detected open question"
                             : "Detected task";
                         return (
-                          <div key={item.item_key} className="px-4 py-3 space-y-2">
+                          <div
+                            key={item.item_key}
+                            className={`px-4 py-3 space-y-2 transition-colors ${
+                              activePreviewItem?.item_key === item.item_key
+                                ? "bg-[var(--accent-soft)]/35"
+                                : ""
+                            }`}
+                          >
                             <div className="flex items-start gap-3">
                               <button
                                 type="button"
@@ -970,15 +1066,18 @@ export function ActionsClient() {
                                   )}
                                 </div>
 
-                                <p
-                                  className={`text-sm leading-relaxed break-words ${
+                                <button
+                                  type="button"
+                                  onClick={() => openPreview(item)}
+                                  title="Click to pull up the full Markdown note"
+                                  className={`block w-full text-left text-sm leading-relaxed break-words hover:text-[var(--accent)] transition-colors ${
                                     item.status === "done" || item.dismissed
                                       ? "line-through text-[var(--text-tertiary)]"
                                       : "text-[var(--text-primary)]"
                                   }`}
                                 >
                                   {item.text}
-                                </p>
+                                </button>
 
                                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-tertiary)]">
                                   <button
@@ -1212,6 +1311,19 @@ export function ActionsClient() {
           </form>
         )}
       </Dialog>
+
+      <ActionContextDrawer
+        item={activePreviewItem}
+        fileContent={previewContent}
+        loading={previewLoading}
+        error={previewError}
+        busy={activePreviewItem !== null && busyKey === activePreviewItem.item_key}
+        suspendEscape={promoteModal !== null}
+        onClose={closePreview}
+        onOpenInVault={(fid) => router.push(`/?file=${fid}`)}
+        onResolve={applyResolve}
+        onSchedule={(it) => void openPromoteDialog(it)}
+      />
     </div>
   );
 }

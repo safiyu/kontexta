@@ -1,5 +1,18 @@
 # Changelog
 
+## 8.3.0 (2026-12-07)
+
+### Added
+
+- **Note preview drawer in Actions & Open Questions.** Click any task or question to view its full Markdown note or exact source line right beside your queue, mark items done, or save answers inline.
+- **Interactive Mermaid diagram viewer.** Zoom, drag to pan, open diagrams fullscreen, toggle between Diagram and Source view, copy Mermaid source or PNG images, and copy ready-to-paste error prompts for AI agents.
+- **Jump straight to matching sections from Search.** Opening a search match scrolls directly to the matched heading inside the note viewer.
+
+### Changed
+
+- **Clearer Knowledge Hygiene workspace.** Replaced technical jargon and duplicate cards with a plain-English guide, unified Duplicate / Dictionary Overlap / Broken File Links tabs, a single Similarity Index progress bar, and a direct Scan & Index setup flow.
+- **Smoother Search & Command Palette.** Added clickable filter chips, clear search error messages, keyboard auto-scroll, human-friendly labels (`Knowledge Base` / `Project`), and 1-click `#id` copy.
+
 ## 8.2.4 (2026-12-07)
 
 ### Added

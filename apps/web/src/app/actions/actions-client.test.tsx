@@ -241,4 +241,78 @@ describe("ActionsClient UX", () => {
       });
     });
   });
+
+  it("opens full Markdown context drawer on clicking an action, highlights Source line, refreshes on Mark Done, and closes on Escape", async () => {
+    const items = [
+      makeItem({
+        item_key: "1:a:0",
+        file_id: 1,
+        file_title: "Launch Plan",
+        line: 5,
+        line_hash: "hash-a",
+        section: "Next Steps",
+        text: "Ship onboarding checklist",
+      }),
+    ];
+
+    let noteContent = [
+      "# Launch Plan",
+      "",
+      "Background rationale for the launch.",
+      "",
+      "## Next Steps",
+      "- [ ] Ship onboarding checklist @alex",
+    ].join("\n");
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/files/1") {
+        return new Response(JSON.stringify({ id: 1, title: "Launch Plan", content: noteContent }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.startsWith("/api/actions/resolve")) {
+        noteContent = noteContent.replace("- [ ] Ship", "- [x] Ship");
+        items[0] = { ...items[0], item_key: "1:hash-done:0", status: "done", line_hash: "hash-done" };
+        return new Response(JSON.stringify({ updated: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify(makeResult(items)), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ActionsClient />);
+    const actionBtn = await waitFor(() => screen.getByRole("button", { name: "Ship onboarding checklist" }));
+    fireEvent.click(actionBtn);
+
+    const dialog = await waitFor(() => screen.getByRole("dialog", { name: "Note context: Launch Plan" }));
+    expect(dialog).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText("Background rationale for the launch.")).toBeTruthy();
+    });
+
+    // Switch to Source tab and confirm line 5 is highlighted
+    fireEvent.click(screen.getByRole("tab", { name: /Source · L5/ }));
+    const targetLine = document.querySelector('[data-source-line="5"]');
+    expect(targetLine).not.toBeNull();
+    expect(targetLine?.className).toContain("bg-[var(--accent-soft)]");
+
+    // Mark Done inside the drawer -> resolves, refreshes /api/files/1, and stays in Source view even when item_key changes
+    fireEvent.click(screen.getByRole("button", { name: "Mark Done" }));
+    await waitFor(() => {
+      const fileCalls = fetchMock.mock.calls.filter(([u]) => String(u) === "/api/files/1");
+      expect(fileCalls.length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByRole("tab", { name: /Source · L5/ }).getAttribute("aria-selected")).toBe("true");
+    });
+
+    // Escape closes the drawer
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });
