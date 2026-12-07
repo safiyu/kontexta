@@ -98,6 +98,8 @@ export default function HomePage() {
   const [targetProjectId, setTargetProjectId] = useState<number | null>(null);
   const [selectedSection, setSelectedSection] = useState<"projects" | "knowledge" | "favorites" | "tags" | null>(null);
   const [selectedFileId, setSelectedFileId] = useState<number | null>(null);
+  const [targetSection, setTargetSection] = useState<{ fileId: number; heading: string; nonce: number } | null>(null);
+  const sectionNonceRef = useRef(0);
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [tags, setTags] = useState<Array<{ id: number; name: string; count: number }>>([]);
@@ -434,6 +436,7 @@ export default function HomePage() {
     if (fileId !== selectedFileId && !guardDiscard(() => handleSelectFile(fileId, fromTree))) return;
     const file = allFiles.find((f) => f.id === fileId);
     if (file) syncFileContext(file);
+    setTargetSection(null);
     setSelectedFileId(fileId);
     setMobileTab("read");
   };
@@ -469,9 +472,20 @@ export default function HomePage() {
     }
   }, [selectedProjectId, refreshFiles, refreshAllFiles]);
 
-  const handleSearchSelect = (result: { id: number; path: string; project_id: number | null; content_class?: string | null }) => {
+  const handleSearchSelect = (result: {
+    id: number;
+    path: string;
+    project_id: number | null;
+    content_class?: string | null;
+    best_chunk?: { heading?: string; heading_path?: string; line_start?: number; line_end?: number };
+  }) => {
     if (result.id !== selectedFileId && !guardDiscard(() => handleSearchSelect(result))) return;
     syncFileContext(result);
+    const heading =
+      result.best_chunk?.heading?.trim() ||
+      result.best_chunk?.heading_path?.split(" > ").pop()?.trim() ||
+      "";
+    setTargetSection(heading ? { fileId: result.id, heading, nonce: ++sectionNonceRef.current } : null);
     setSelectedFileId(result.id);
     setMobileTab("read");
     setSearchOpen(false);
@@ -844,6 +858,7 @@ export default function HomePage() {
       unresolvedConflicts={unresolvedConflicts}
       externalFavorite={selectedFileFavorite}
       welcomeRefreshKey={welcomeRefreshKey}
+      scrollToSection={targetSection && targetSection.fileId === selectedFileId ? targetSection : null}
     />
   );
 

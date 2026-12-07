@@ -127,4 +127,31 @@ describe("ContentPane document outline navigation", () => {
     expect(scrollIntoViewSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
     expect(screen.queryByText("Outline")).toBeNull();
   });
+
+  it("scrolls to scrollToSection heading automatically when loaded from search results", async () => {
+    mockFileFetch(SAMPLE_MARKDOWN);
+
+    const { container } = render(
+      <StrictMode>
+        <ContentPane
+          fileId={42}
+          onDelete={vi.fn()}
+          scrollToSection={{ fileId: 42, heading: "Setup config & Guide", nonce: 1 }}
+        />
+      </StrictMode>
+    );
+
+    const targetHeading = await waitFor(() => {
+      const el = container.querySelector('h2[id="setup-config-guide"]') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    const scrollIntoViewSpy = vi.fn();
+    targetHeading.scrollIntoView = scrollIntoViewSpy;
+
+    await waitFor(() => {
+      expect(scrollIntoViewSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    });
+  });
 });

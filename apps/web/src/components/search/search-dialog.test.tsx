@@ -3,6 +3,13 @@ import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/re
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { SearchDialog, type SearchResult } from "./search-dialog";
 
+vi.mock("sonner", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -12,7 +19,7 @@ afterEach(() => {
 const PLACEHOLDER = "Search files, #id, tag:name, or > commands...";
 
 describe("SearchDialog", () => {
-  it("queries /api/search for #id, displays file id in results, and selects on click or Enter", async () => {
+  it("queries /api/search for #id, displays human source label, and selects on click or Enter", async () => {
     const result: SearchResult = {
       id: 42,
       title: "Design Spec",
@@ -46,7 +53,8 @@ describe("SearchDialog", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Design Spec")).toBeTruthy();
-      expect(screen.getByText(/#42 · local ·/)).toBeTruthy();
+      expect(screen.getByText(/#42 · Knowledge Base ·/)).toBeTruthy();
+      expect(screen.getByText("1 result")).toBeTruthy();
     });
 
     fireEvent.keyDown(input, { key: "Enter" });
@@ -56,7 +64,7 @@ describe("SearchDialog", () => {
     expect(onSelectFile).toHaveBeenCalledTimes(2);
   });
 
-  it("clears previous results when a subsequent search returns a non-OK response", async () => {
+  it("shows API search error message when /api/search returns HTTP 400", async () => {
     const result: SearchResult = {
       id: 7,
       title: "Auth Overview",
@@ -89,7 +97,8 @@ describe("SearchDialog", () => {
     fireEvent.change(input, { target: { value: "foo OR" } });
     await waitFor(() => {
       expect(screen.queryByText("Auth Overview")).toBeNull();
-      expect(screen.getByText("No results found")).toBeTruthy();
+      expect(screen.getByText("Couldn't run that search")).toBeTruthy();
+      expect(screen.getByText("Invalid search query")).toBeTruthy();
     }, { timeout: 1500 });
   });
 
@@ -121,9 +130,9 @@ describe("SearchDialog", () => {
       title: "Token Guide",
       title_highlight: "<<<Token>>> Guide",
       match_excerpt: "…rotating <<<tokens>>> every 24 hours…",
-      storage_type: "local",
-      path: "/kb/knowledge/dictionary/token-guide.md",
-      project_id: null,
+      storage_type: "reference",
+      path: "/repo/docs/token-guide.md",
+      project_id: 3,
       content_class: "dictionary",
     };
 
@@ -143,6 +152,7 @@ describe("SearchDialog", () => {
       expect(marks[0].textContent).toBe("Token");
       expect(marks[1].textContent).toBe("tokens");
       expect(screen.getByText("dictionary")).toBeTruthy();
+      expect(screen.getByText(/#9 · Project ·/)).toBeTruthy();
     }, { timeout: 1500 });
   });
 
@@ -183,5 +193,50 @@ describe("SearchDialog", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onRunGraph).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports clickable filter chips, inline clear button, Copy #id without selecting, and keyboard scrollIntoView", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const hits: SearchResult[] = [
+      { id: 101, title: "First Match", storage_type: "local", path: "/kb/1.md", project_id: null },
+      { id: 102, title: "Second Match", storage_type: "local", path: "/kb/2.md", project_id: null },
+    ];
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => hits,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onSelectFile = vi.fn();
+    render(<SearchDialog open onClose={vi.fn()} onSelectFile={onSelectFile} />);
+
+    // Click tag: filter chip prefills input and shows Clear search button
+    fireEvent.click(screen.getByRole("button", { name: /tag:name/i }));
+    const input = screen.getByPlaceholderText(PLACEHOLDER) as HTMLInputElement;
+    expect(input.value).toBe("tag:");
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(input.value).toBe("");
+
+    // Search and test Copy #id + ArrowDown scrollIntoView
+    fireEvent.change(input, { target: { value: "match" } });
+    await waitFor(() => expect(screen.getByText("Second Match")).toBeTruthy(), { timeout: 1500 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy #101" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("#101"));
+    expect(onSelectFile).not.toHaveBeenCalled();
+
+    const secondRow = document.querySelector('[data-palette-idx="1"]') as HTMLElement | null;
+    expect(secondRow).not.toBeNull();
+    const scrollSpy = vi.fn();
+    secondRow!.scrollIntoView = scrollSpy;
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(scrollSpy).toHaveBeenCalledWith({ block: "nearest" });
   });
 });

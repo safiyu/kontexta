@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
-import { MarkdownViewer, extractMarkdownHeadings } from "./markdown-viewer";
+import { MarkdownViewer, extractMarkdownHeadings, slugifyHeading } from "./markdown-viewer";
 import { MermaidViewer } from "./mermaid-viewer";
 import { HtmlViewer } from "./html-viewer";
 import { HtmlEditor } from "./html-editor";
@@ -101,6 +101,7 @@ interface ContentPaneProps {
   unresolvedConflicts?: number;
   externalFavorite?: boolean;
   welcomeRefreshKey?: number;
+  scrollToSection?: { fileId: number; heading: string; nonce: number } | null;
 }
 
 interface LoadError {
@@ -130,6 +131,7 @@ export function ContentPane({
   unresolvedConflicts = 0,
   externalFavorite,
   welcomeRefreshKey = 0,
+  scrollToSection = null,
 }: ContentPaneProps) {
   const { resolvedTheme } = useTheme();
   const [contentWidth, setContentWidth] = useState<"readable" | "full">("readable");
@@ -470,6 +472,44 @@ export function ContentPane({
 
     target.scrollIntoView?.({ behavior: "smooth", block: "start" });
   }, []);
+
+  const lastScrolledNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      !scrollToSection ||
+      loading ||
+      editing ||
+      !isMarkdownFile ||
+      !file ||
+      file.id !== scrollToSection.fileId ||
+      lastScrolledNonceRef.current === scrollToSection.nonce
+    ) {
+      return;
+    }
+    if (viewHistory) {
+      setViewHistory(false);
+      return;
+    }
+    const targetHeading = scrollToSection.heading.trim();
+    if (!targetHeading) return;
+    lastScrolledNonceRef.current = scrollToSection.nonce;
+
+    const rafId = requestAnimationFrame(() => {
+      const container = viewerScrollRef.current;
+      const headingEls = container
+        ? Array.from(container.querySelectorAll<HTMLElement>("h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]"))
+        : [];
+      const targetSlug = slugifyHeading(targetHeading);
+      const targetLower = targetHeading.toLowerCase();
+      const match = headingEls.find(
+        (el) => el.id === targetSlug || el.textContent?.trim().toLowerCase() === targetLower,
+      );
+      if (match?.id) {
+        scrollToHeading(match.id);
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [scrollToSection, file, loading, editing, viewHistory, isMarkdownFile, scrollToHeading]);
 
   const tagSuggestions = useMemo(() => {
     if (!file) return [];
