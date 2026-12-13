@@ -1,11 +1,26 @@
 import { createRequire } from 'node:module';
 
-const HELP = `kontexta — one-click local dashboard + MCP server
+const TOOL_COMMANDS = new Set([
+  'context',
+  'search',
+  'read',
+  'journal',
+  'actions',
+  'calendar',
+  'list',
+  'schema',
+  'call',
+  'batch',
+  'rules',
+  'bundle',
+]);
+
+const HELP = `kontexta — one-click local dashboard + MCP server + no-MCP CLI
 
 Usage:
   kontexta start                     Boot dashboard + MCP on port 23002 (or $PORT)
   kontexta mcp                       Run stdio MCP server (for AI client config)
-  kontexta doctor                    Print environment diagnostics
+  kontexta doctor [--skill]          Print environment (and skill bridge) diagnostics
   kontexta doctor install-chromium   Download the Chromium build used for PDF export
   kontexta hooks <status|install|uninstall|enable|disable|reconcile|stage>
                                      Manage coding-agent hooks that feed the journal
@@ -16,7 +31,22 @@ Usage:
   kontexta export <file> [--project <slug>|--kb-only] [--kind <k>] [--tag <t>]
                                      Export contexts (files, tags, favorites) to an archive
   kontexta import <file> [--dry-run] Import contexts from an archive (existing paths are overwritten)
-  kontexta skill install [--project] Install the kxta agent-skill bridge for clients that block MCP
+  kontexta skill <install|status|uninstall> [--agent a,b|auto|all] [--project] [--force] [--with-rules] [--with-hooks]
+                                     Install the zero-daemon kxta agent skill for clients that block MCP
+
+Direct No-MCP Tool Commands (zero Python, zero daemon):
+  kontexta context [--compact]       Load profile, 7-day calendar & conflicts
+  kontexta search <query> [...]      Search knowledge base & projects
+  kontexta read <id...> [...]        Read indexed files (or --outline / --section)
+  kontexta journal <note|append|intent> <text|->
+                                     Record notes, decisions & topic pivots
+  kontexta actions [--status ...]    List open actions & questions
+  kontexta calendar [--days N]       View upcoming events & conflicts
+  kontexta call <tool> [json | -]    Invoke any MCP tool directly
+  kontexta batch                     Run JSONL tool calls from stdin
+  kontexta rules [--write [file]]    Write/update the agent rules block
+  kontexta bundle [--out <path>]     Export an offline Markdown context briefing
+
   kontexta --version                 Print version
   kontexta --help                    Print this help
 `;
@@ -38,13 +68,17 @@ Usage:
     await runMcp();
     process.exit(0);
   }
+  if (TOOL_COMMANDS.has(arg)) {
+    const { runTool } = await import('./tool.js');
+    process.exit(await runTool([arg, ...process.argv.slice(3)]));
+  }
   if (arg === 'doctor') {
     if (process.argv[3] === 'install-chromium') {
       const { installChromium } = await import('./doctor.js');
       process.exit(await installChromium());
     }
     const { runDoctor } = await import('./doctor.js');
-    process.exit(await runDoctor());
+    process.exit(await runDoctor(process.argv.slice(3)));
   }
   if (arg === 'hooks') {
     const { runHooks } = await import('./hooks.js');

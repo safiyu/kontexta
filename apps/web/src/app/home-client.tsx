@@ -855,6 +855,7 @@ export default function HomePage() {
       recentFiles={recentFiles}
       onNewFile={() => setNewFileOpen(true)}
       onOpenProfile={handleOpenProfile}
+      onSearch={() => setSearchOpen(true)}
       unresolvedConflicts={unresolvedConflicts}
       externalFavorite={selectedFileFavorite}
       welcomeRefreshKey={welcomeRefreshKey}
