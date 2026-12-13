@@ -98,6 +98,7 @@ interface ContentPaneProps {
   recentFiles?: WelcomeRecentFile[];
   onNewFile?: () => void;
   onOpenProfile?: () => void;
+  onSearch?: () => void;
   unresolvedConflicts?: number;
   externalFavorite?: boolean;
   welcomeRefreshKey?: number;
@@ -128,6 +129,7 @@ export function ContentPane({
   recentFiles = [],
   onNewFile,
   onOpenProfile,
+  onSearch,
   unresolvedConflicts = 0,
   externalFavorite,
   welcomeRefreshKey = 0,
@@ -806,6 +808,7 @@ export function ContentPane({
         onSelectFile={onNavigateToFile}
         onNewFile={onNewFile}
         onOpenProfile={onOpenProfile}
+        onSearch={onSearch}
         unresolvedConflicts={unresolvedConflicts}
       />
     );

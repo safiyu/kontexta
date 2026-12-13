@@ -94,6 +94,8 @@ import { registerActionsTools } from "./actions-tools.js";
 import { handleGetProfile } from "./profile-tool.js";
 import { getDataDir, profileRelPath, getEmptySections, listEvents, findConflicts, getEntity, readBrainConfig, pendingCount, startSyncLoop, stopSyncLoop } from "kxta-core";
 
+const isCliMode = process.env.KONTEXTA_CLI_MODE === "1";
+
 const dataDir = getDataDir();
 
 const PROJECT_TOKEN_WARN_THRESHOLD = Number(
@@ -511,17 +513,21 @@ server.tool(
   })
 );
 
-const handsRegistry = new HandsRegistry(server);
+const handsRegistry = new HandsRegistry(server, { confirmPersistPath: join(dataDir, "hands-pending.json") });
 
 // Initialize journal capture for auto-wrapping all tool calls
 const baseJournalDir = join(dataDir, "knowledge", "journal");
 const projectSlug = process.env.KONTEXTA_DEFAULT_PROJECT_SLUG ?? "default";
 const agent = process.env.KONTEXTA_AGENT ?? "unknown";
 const sid = `${process.pid}-${Date.now().toString(36)}`;
-initCapture({ projectSlug, baseDir: baseJournalDir, agent, sid });
+export function ensureCapture(): void {
+  initCapture({ projectSlug, baseDir: baseJournalDir, agent, sid });
+}
+
+ensureCapture();
 try { syncAgentRows(); } catch { /* agents table is re-seeded on the next start */ }
 
-const distillEngineEnabled = process.env.KONTEXTA_DISTILL_ENGINE !== "off";
+const distillEngineEnabled = !isCliMode && process.env.KONTEXTA_DISTILL_ENGINE !== "off";
 const distillEngine = distillEngineEnabled
   ? startDistillEngine({
       dataDir,
@@ -531,12 +537,14 @@ const distillEngine = distillEngineEnabled
     })
   : null;
 
-startGitPoller(process.env.KONTEXTA_PROJECT_PATH ?? process.cwd(), 30);
-// Dormant until `kontexta brain connect` stores a remote; a second loop in another process is safe (server-side dedup).
-try {
-  startSyncLoop(getDatabase());
-} catch (err) {
-  console.warn("[kontexta-mcp] sync loop not started", err);
+if (!isCliMode) {
+  startGitPoller(process.env.KONTEXTA_PROJECT_PATH ?? process.cwd(), 30);
+  // Dormant until `kontexta brain connect` stores a remote; a second loop in another process is safe (server-side dedup).
+  try {
+    startSyncLoop(getDatabase());
+  } catch (err) {
+    console.warn("[kontexta-mcp] sync loop not started", err);
+  }
 }
 process.on("exit", shutdownCapture);
 // Signal-handler ordering: kill detached Hands children FIRST so their
@@ -564,8 +572,10 @@ async function handleShutdownSignal(signal: string) {
   process.exit(0);
 }
 let _shutdownInFlight = false;
-process.on("SIGINT", () => { if (!_shutdownInFlight) { _shutdownInFlight = true; void handleShutdownSignal("SIGINT"); } });
-process.on("SIGTERM", () => { if (!_shutdownInFlight) { _shutdownInFlight = true; void handleShutdownSignal("SIGTERM"); } });
+if (!isCliMode) {
+  process.on("SIGINT", () => { if (!_shutdownInFlight) { _shutdownInFlight = true; void handleShutdownSignal("SIGINT"); } });
+  process.on("SIGTERM", () => { if (!_shutdownInFlight) { _shutdownInFlight = true; void handleShutdownSignal("SIGTERM"); } });
+}
 
 // Auto-wrap every tool registration that follows. journal_write is excluded
 // because the auto-wrap re-enters journal recording, and journal_write itself
@@ -3184,6 +3194,29 @@ server.tool(
   }
 );
 
+let _extrasRegistered = false;
+
+export function registerExtraToolsAndHands(silent = false): void {
+  if (_extrasRegistered) return;
+  _extrasRegistered = true;
+  const projects = listProjects()
+    .filter((p: any) => p.path && existsSync(p.path))
+    .map((p: any) => ({ name: p.name, root: p.path }));
+  const r = handsRegistry.reloadAll(projects);
+  if (!silent) {
+    console.error(
+      `Kontexta Hands: loaded ${r.perProject.length} projects, registered ${r.totalRegistered} tools (${r.totalDisabled} disabled)`
+    );
+  }
+  registerJournalTools(server);
+  registerCommitUpgradesTool(server);
+  registerHousekeepTool(server);
+  registerCalendarTools(server);
+  registerActionsTools(server);
+}
+
+export { server, pkgVersion, loadProfileInstructions, shutdownCapture };
+
 async function main() {
   const transport = new StdioServerTransport();
   // Register this machine in the clients registry (Phase 2 identity). The DB
@@ -3196,25 +3229,14 @@ async function main() {
   } catch (e) {
     console.warn("[identity] recordClientConnected failed:", e);
   }
-  {
-    const projects = listProjects()
-      .filter((p: any) => p.path && existsSync(p.path))
-      .map((p: any) => ({ name: p.name, root: p.path }));
-    const r = handsRegistry.reloadAll(projects);
-    console.error(
-      `Kontexta Hands: loaded ${r.perProject.length} projects, registered ${r.totalRegistered} tools (${r.totalDisabled} disabled)`
-    );
-  }
-  registerJournalTools(server);
-  registerCommitUpgradesTool(server);
-  registerHousekeepTool(server);
-  registerCalendarTools(server);
-  registerActionsTools(server);
+  registerExtraToolsAndHands(false);
   await server.connect(transport);
   console.error("Kontexta MCP server running on stdio");
 }
 
-main().catch((error) => {
-  console.error("Fatal error:", error);
-  process.exit(1);
-});
+if (!isCliMode) {
+  main().catch((error) => {
+    console.error("Fatal error:", error);
+    process.exit(1);
+  });
+}

@@ -17,10 +17,12 @@ interface RegisteredTool {
 
 export class HandsRegistry {
   private byProject = new Map<string, RegisteredTool[]>();
-  private confirmStore = new ConfirmStore();
+  private confirmStore: ConfirmStore;
   private silentNotify = false;
 
-  constructor(private server: McpServer) {}
+  constructor(private server: McpServer, opts?: { confirmPersistPath?: string }) {
+    this.confirmStore = new ConfirmStore({ persistPath: opts?.confirmPersistPath });
+  }
 
   getConfirmStore(): ConfirmStore {
     return this.confirmStore;
@@ -123,6 +125,8 @@ export class HandsRegistry {
       const env = buildEnv(def.env ?? {});
       const token = this.confirmStore.stash({
         toolName: fullName, projectName, resolvedArgv, workingDir: cwd, env,
+        timeoutMs: def.timeout ?? 60_000,
+        maxOutputBytes: def.maxOutputBytes ?? 100_000,
         execute: execOnce,
       });
       return { content: [{ type: "text", text: formatPendingConfirm({ toolName: fullName, projectName, resolvedArgv, workingDir: cwd, token }) }] };

@@ -1,5 +1,17 @@
 # Changelog
 
+## 8.4.0 (2026-12-13)
+
+### Added
+
+- **No-MCP mode for restricted enterprise AI agents.** Organizations that block custom MCP servers can now connect Kontexta directly through the built-in CLI and agent skill—no Python, background daemon, or extra ports required.
+- **Multi-agent skill installer & turn-1 context hooks.** Install the Kontexta skill for Claude Code, Cursor, Codex, Gemini CLI, Antigravity, or GitHub Copilot in one command, with optional automatic session-start context and a `kontexta doctor --skill` health check.
+- **Offline context briefing export.** Run `kontexta bundle` to generate a clean single-file briefing for locked-down or browser-only AI assistants.
+
+### Changed
+
+- **Wide-screen Mission Control Welcome screen.** Redesigned the Welcome screen to fill large displays cleanly with a compact search & quick-action bar, three side-by-side overview cards (Vault Snapshot, Needs Attention, Next 7 Days), and a 3-column Continue Reading shelf.
+
 ## 8.3.0 (2026-12-07)
 
 ### Added

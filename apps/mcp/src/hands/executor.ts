@@ -104,7 +104,7 @@ export function killAllActiveChildren(sig: NodeJS.Signals = "SIGTERM"): void {
   for (const pid of _activeChildren) killGroup(pid, sig);
 }
 
-async function runProcess(
+export async function runProcess(
   argv: string[],
   cwd: string,
   env: Record<string, string>,

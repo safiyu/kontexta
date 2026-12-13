@@ -1,8 +1,14 @@
 import { createRequire } from 'node:module';
 import { existsSync, readdirSync, statSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { resolveDataDir } from './util/data-dir.js';
+import {
+  SKILL_TARGETS,
+  commandExistsOnPath,
+  hasSessionStartHook,
+} from './skill.js';
+import { resolveToolEntry, runToolCapture } from './tool.js';
 
 const require = createRequire(import.meta.url);
 
@@ -101,6 +107,105 @@ async function checkPuppeteerChromium(): Promise<CheckResult> {
   }
 }
 
+function checkSkillCli(): CheckResult {
+  try {
+    const entry = resolveToolEntry();
+    const onPath = commandExistsOnPath('kontexta');
+    return {
+      name: 'Skill CLI',
+      ok: true,
+      detail: `${entry}${onPath ? ' (kontexta on PATH)' : ' (note: kontexta not on PATH; run npm link / global install)'}`,
+    };
+  } catch (e: any) {
+    return { name: 'Skill CLI', ok: false, detail: `FAIL — ${e?.message ?? e}` };
+  }
+}
+
+function checkSkillSmoke(): CheckResult {
+  try {
+    const res = runToolCapture(['list', '--json']);
+    if (res.status !== 0) {
+      return { name: 'Skill smoke test', ok: false, detail: `FAIL (exit ${res.status}): ${res.stderr.trim() || res.stdout.trim()}` };
+    }
+    const parsed = JSON.parse(res.stdout);
+    const count = Array.isArray(parsed) ? parsed.length : 0;
+    return {
+      name: 'Skill smoke test',
+      ok: count > 0,
+      detail: count > 0 ? `OK (${count} tools reachable in-process, 0 sockets)` : 'FAIL — tool list empty',
+    };
+  } catch (e: any) {
+    return { name: 'Skill smoke test', ok: false, detail: `FAIL — ${e?.message ?? e}` };
+  }
+}
+
+function checkSkillInstalls(home: string, cwd: string): CheckResult {
+  const found: string[] = [];
+  const seen = new Set<string>();
+  for (const t of SKILL_TARGETS) {
+    for (const [scope, dir] of [
+      [`${t.id}:user`, t.userSkillDir(home)],
+      [`${t.id}:project`, t.projectSkillDir(cwd)],
+    ] as const) {
+      const skillFile = join(dir, 'SKILL.md');
+      if (existsSync(skillFile) && !seen.has(skillFile)) {
+        seen.add(skillFile);
+        found.push(`${scope} (${dir})`);
+      }
+    }
+  }
+  if (found.length === 0) {
+    return {
+      name: 'Skill installs',
+      ok: true,
+      informational: true,
+      detail: 'none found — run `kontexta skill install --agent auto --with-rules --with-hooks`',
+    };
+  }
+  return { name: 'Skill installs', ok: true, informational: true, detail: found.join('; ') };
+}
+
+function checkSessionHooks(home: string, cwd: string): CheckResult {
+  const active: string[] = [];
+  for (const t of SKILL_TARGETS) {
+    if (!t.supportsSessionHook || !t.hookSettingsPath) continue;
+    for (const [scope, isProj] of [
+      ['user', false],
+      ['project', true],
+    ] as const) {
+      const p = t.hookSettingsPath(home, cwd, isProj);
+      if (hasSessionStartHook(p)) active.push(`${t.id}:${scope} (${p})`);
+    }
+  }
+  return {
+    name: 'SessionStart hooks',
+    ok: true,
+    informational: true,
+    detail: active.length > 0 ? active.join('; ') : 'none (optional: pass --with-hooks on `kontexta skill install`)',
+  };
+}
+
+function checkProjectRules(cwd: string): CheckResult {
+  const candidates = ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md', join('.github', 'copilot-instructions.md')];
+  const withRules: string[] = [];
+  for (const rel of candidates) {
+    const abs = resolve(cwd, rel);
+    if (!existsSync(abs)) continue;
+    try {
+      const text = readFileSync(abs, 'utf8');
+      if (/<!--\s*BEGIN\s+kontexta:rules\s+v\d+\.\d+\.\d+\s*-->/.test(text)) {
+        withRules.push(rel);
+      }
+    } catch {}
+  }
+  return {
+    name: 'Project rules',
+    ok: true,
+    informational: true,
+    detail: withRules.length > 0 ? withRules.join(', ') : 'none in cwd (run `kontexta rules --write` in project root)',
+  };
+}
+
 export async function installChromium(): Promise<number> {
   try {
     const cache = chromiumCachePath();
@@ -121,7 +226,8 @@ export async function installChromium(): Promise<number> {
   }
 }
 
-export async function runDoctor(): Promise<number> {
+export async function runDoctor(argv: string[] = []): Promise<number> {
+  const skillMode = argv.includes('--skill');
   const results: CheckResult[] = [
     checkNode(),
     checkDataDir(),
@@ -129,6 +235,17 @@ export async function runDoctor(): Promise<number> {
     checkSqlite(),
     await checkPuppeteerChromium(),
   ];
+  if (skillMode) {
+    const home = process.env.HOME || process.env.USERPROFILE || homedir();
+    const cwd = process.cwd();
+    results.push(
+      checkSkillCli(),
+      checkSkillInstalls(home, cwd),
+      checkSkillSmoke(),
+      checkSessionHooks(home, cwd),
+      checkProjectRules(cwd),
+    );
+  }
   for (const r of results) {
     process.stdout.write(`${r.name}: ${r.detail}\n`);
   }

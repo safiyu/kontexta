@@ -1,51 +1,74 @@
 ---
 name: kontexta
-description: Access the user's Kontexta (kxta) knowledge base, journal, calendar, projects and Hands via a local bridge to the kxta MCP server. Use whenever the user mentions kxta/Kontexta, their notes/KB, journal, profile, calendar events, or when CLAUDE.md / KONTEXTA.md rules reference kxta tools that are not natively available in this session.
+description: Access the user's Kontexta (kxta) knowledge base, journal, calendar, projects and Hands via the zero-daemon CLI (`kontexta`). Use whenever the user mentions kxta/Kontexta, their notes/KB, journal, profile, calendar events, actions, or when CLAUDE.md / AGENTS.md / KONTEXTA.md rules reference kxta tools in environments where MCP servers are disabled.
 ---
 
-# Kontexta (kxta) bridge
+# Kontexta (kxta) — No-MCP CLI Mode
 
-Use this when the kxta MCP tools are not loaded natively in the session (e.g. MCP is disabled by policy). Every kxta tool named in CLAUDE.md / KONTEXTA.md (or as `mcp__kxta__<tool>`) maps to `call <tool>`. Follow those rules exactly as written, just with this invocation. If native `mcp__kxta__*` tools are available, use them instead.
+Use `kontexta` directly when native `mcp__kxta__*` tools are unavailable (for example, org policy blocks custom MCP servers). Every command runs statelessly in-process against the local vault — **no Python, no localhost ports, no `npx`, and no background daemons required**. If native `mcp__kxta__*` tools ARE available in this session, prefer them.
 
+## Top 12 Commands (Cheatsheet)
+
+### Read-Only Commands (Safe for Auto-Allowlist)
 ```bash
-K=~/.claude/skills/kontexta/scripts/kxta.py
-python3 $K context                      # session context (= MCP instructions: profile, events, nudges)
-python3 $K list                         # tool names + short descriptions
-python3 $K rules --write                # insert/refresh the versioned bridge block in CLAUDE.md
-python3 $K schema <tool>                # full input schema for one tool
-python3 $K call <tool> '<json-args>'    # invoke one tool
-python3 $K batch                        # many calls in one process (JSONL on stdin)
-python3 $K stop                         # shut down the background server
+kontexta context --compact                         # Turn-1 profile, 7d calendar, conflicts, nudges
+kontexta search "<query>"                          # Hybrid FTS + vector search (dictionary-first)
+kontexta search "<query>" --scope kb --bodies      # Prompt-ready XML bundle across KB hits
+kontexta search "<pattern>" --regex                # Regex match for URLs, IDs, or symbols
+kontexta read <id> [id2 ...]                       # Batch-read files by numeric ID
+kontexta read <id> --outline                       # Heading outline before partial read
+kontexta read <id> --section "<Heading>"           # Read a single heading body
+kontexta actions [--status open|done|all]          # List open tasks & questions
+kontexta calendar [--days 7] [--conflicts]         # List upcoming events or schedule conflicts
+kontexta list                                      # List all available MCP tools
+kontexta schema <tool>                             # Full JSON input schema for rare tools
 ```
 
-If the skill is installed per project instead, the script lives at `.claude/skills/kontexta/scripts/kxta.py`. On Windows, use `python` (or `py -3`) if `python3` isn't available.
-
-Long or quote-heavy arguments: pass `-` and pipe JSON on stdin:
-
+### Write & Universal Commands
 ```bash
-python3 ~/.claude/skills/kontexta/scripts/kxta.py call journal_write - <<'EOF'
-{"kind": "note", "text": "...", "tags": ["..."]}
+kontexta journal note "<decision>" --tags t1,t2    # Log a decision / observation
+kontexta journal intent "<new-topic>"              # Log a topic pivot
+kontexta journal append - <<'EOF'                  # Append stdin text to today's journal file
+<entry>
 EOF
+
+kontexta call <tool> '<json-args>'                 # Invoke any MCP tool directly
+kontexta call files_create - <<'EOF'               # Pass long / quote-heavy JSON via stdin
+{"files":[{"destination":"knowledge","kind":"note","title":"My Note","content":"...","tags":["arch"]}]}
+EOF
+
+kontexta batch <<'EOF'                             # Execute multiple JSONL tool calls in one process
+{"tool":"files_describe","args":{"id":12}}
+{"tool":"files_describe","args":{"id":15}}
+EOF
+
+kontexta rules --write [CLAUDE.md|AGENTS.md]       # Write/refresh versioned bridge rules block
+kontexta bundle --out .kontexta/briefing.md        # Export single-file Markdown snapshot (for zero-shell fallback)
 ```
 
-## Loops and repeated calls
+## Core Workflow Rules
 
-A background daemon (one per working directory) keeps a single kxta server alive between calls, so repeated and looped calls are cheap (~0.1s each after the cold start) and share server state. It exits after 30 min idle (`KXTA_IDLE_SECONDS`).
+- **Session start:** On turn 1 (unless already injected by a `SessionStart` hook), run `kontexta context --compact`. Print a 1–3 line greeting (date, profile, conflicts); skip the greeting if the user's first message is a task.
+- **All KB writes go through kontexta:** Use `kontexta call files_create`, `kontexta call files_update`, or `kontexta journal ...`. Never edit KB files directly with raw filesystem tools, and never drop diagrams/notes/specs directly in a code repo (use `"destination": "knowledge"`).
+- **Search before reading:** Run `kontexta search` (or `--regex`), inspect snippets or `--outline`, then batch IDs into `kontexta read id1 id2` rather than looping single reads.
+- **Diagrams:** Create `.mmd` files via `files_create` with `"format": "mmd"` and `"destination": "knowledge"`. Never use fenced mermaid inside `.md`.
+- **Act on `journal.suggested_action`:** If a tool response includes `journal.suggested_action`, act on it before your next call or pass `"journal_acknowledge": true` inside the next call's JSON args.
+- **Hands confirmation:** Approval tokens from confirm-required Hands tools persist across stateless CLI invocations for 60s. After user confirmation, run:
+  `kontexta call hands_confirm '{"token":"<token>"}'`
+- **Destructive / side-effectful tools** (`files_delete`, `folders_delete`, `files_restore`, `admin_commit_backup`, `calendar_entities_delete`, `hands_confirm`, ...) require explicit user confirmation first.
 
-- Many independent calls: prefer `batch` over a shell loop. Input is one `{"tool": "...", "args": {...}}` per line; output is one `{"tool", "isError", "text"}` per line, in order. A failing item doesn't stop the batch; exit code is 1 if any item failed.
-  ```bash
-  printf '%s\n' '{"tool":"files_describe","args":{"id":12}}' '{"tool":"files_describe","args":{"id":15}}' | python3 ~/.claude/skills/kontexta/scripts/kxta.py batch
-  ```
-- Shell loops and parallel calls also work (calls are serialized safely inside the daemon).
-- Still prefer the tools' own batch params where they exist (`files_read` with `ids`, `files_create` with `files`, `files_delete` with `ids`), per the KONTEXTA.md "don't loop `files_read`" rule.
+## Org Allowlist Pattern (For Administrators)
 
-## Rule-specific notes
+Organizations allowing skills + shell access while disabling MCP can safely allowlist read-only commands without prompting:
+- `Bash(kontexta context:*)`, `Bash(kontexta search:*)`, `Bash(kontexta read:*)`, `Bash(kontexta actions:*)`, `Bash(kontexta calendar:*)`, `Bash(kontexta list:*)`, `Bash(kontexta schema:*)`
 
-- **Session start:** "call `admin_refresh_session_context` on turn 1" → `call admin_refresh_session_context`. `context` returns the same block.
-- **Hands:** approval tokens live in the daemon's memory, so `hands_confirm` works as long as it's called within 60s from the same working directory. Don't run `stop` between a Hands call and its confirm.
-- **`journal` envelope:** tool responses may carry `journal.suggested_action`; act on it as the rules say. `journal_bypass: true` (strict mode) is passed inside the tool's JSON args.
-- **Project scope:** the daemon starts the server in the current working directory (override with `KXTA_CWD`), so run calls from the project root.
-- Run `schema <tool>` before first use of a tool whose arguments you don't already know; don't guess parameter names.
-- Tools described as DESTRUCTIVE or SIDE-EFFECTFUL (`files_delete`, `folders_delete`, `files_restore`, `admin_commit_backup`, `calendar_entities_delete`, `hands_confirm`, ...) need the same user confirmation as native tools.
-- Exit code 1 = tool error (text printed). If the daemon fails to start, check that `npx -y --package=kontexta@latest kontexta mcp` runs on its own (Node 22+), or set `KXTA_SERVER`.
-- `KXTA_SERVER` selects the server: a `.js` entrypoint (run with `node`) or a full command line. Default: `npx -y --package=kontexta@latest kontexta mcp`. After changing it or upgrading kontexta, run `stop` so the next call starts the new server.
+## Legacy Python Fallback (Only If `kontexta` CLI Is Absent)
+
+If `kontexta` is not installed on `PATH`, the Python bridge in `scripts/kxta.py` remains bundled next to this file:
+
+```bash
+python3 ~/.claude/skills/kontexta/scripts/kxta.py context
+python3 ~/.claude/skills/kontexta/scripts/kxta.py call <tool> '<json-args>'
+```
+
+Prefer installing the `kontexta` binary locally and running `kontexta doctor --skill` to verify direct offline execution.

@@ -20,8 +20,18 @@ if IS_WINDOWS:
 else:
     import fcntl
 
-# KXTA_SERVER: a .js entrypoint (run with node) or a full command line; defaults to the published CLI.
-SERVER = os.environ.get("KXTA_SERVER", "npx -y --package=kontexta@latest kontexta mcp")
+# KXTA_SERVER: a .js entrypoint (run with node) or a full command line.
+# Prefer a locally installed `kontexta` binary so offline/corporate machines don't stall on `npx @latest`.
+def default_server():
+    override = os.environ.get("KXTA_SERVER")
+    if override:
+        return override
+    if shutil.which("kontexta"):
+        return "kontexta mcp"
+    return "npx -y --package=kontexta@latest kontexta mcp"
+
+
+SERVER = default_server()
 IDLE_SECONDS = int(os.environ.get("KXTA_IDLE_SECONDS", "1800"))
 RUN_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.cache"), "kxta")
 
