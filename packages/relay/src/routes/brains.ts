@@ -11,7 +11,8 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type Database from "../db/sqlite.js";
 import { DEFAULT_PEPPER, generateClientToken, hashToken } from "../auth.js";
 import { BrainStore } from "../store.js";
-import { authenticate } from "./ops.js";
+import { extractClientIp, type RateLimiter } from "../rate-limit.js";
+import { authenticateWithRateLimit } from "./ops.js";
 
 const MACHINE_ID_RE = /^[0-9a-f]{16}$/;
 const ROUTE_ID_RE = /^[0-9a-f]{64}$/;
@@ -29,6 +30,9 @@ export interface BrainsRouterOptions {
   enrollSecret?: string;
   /** Dev/test only: allow creating a brain with no enrollment secret configured. */
   allowOpenCreate?: boolean;
+  authFailureLimiter?: RateLimiter;
+  joinLimiter?: RateLimiter;
+  trustProxy?: boolean;
 }
 
 function secretsEqual(a: string, b: string): boolean {
@@ -47,10 +51,21 @@ export function createBrainsRouter(db: Database.Database, options: BrainsRouterO
   const pepper = options.pepper ?? DEFAULT_PEPPER;
   const enrollSecret = options.enrollSecret ?? "";
   const allowOpenCreate = options.allowOpenCreate === true;
+  const authFailureLimiter = options.authFailureLimiter;
+  const joinLimiter = options.joinLimiter;
+  const trustProxy = options.trustProxy === true;
   const store = new BrainStore(db);
   const router = new Hono();
 
   router.post("/brains/join", async (c) => {
+    const ip = extractClientIp(c, trustProxy);
+    if (joinLimiter) {
+      const rl = joinLimiter.consume(ip);
+      if (!rl.allowed) {
+        c.header("Retry-After", String(rl.retryAfterSeconds));
+        return c.json({ error: "too many join requests" }, 429);
+      }
+    }
     let body: unknown;
     try {
       body = await c.req.json();
@@ -96,7 +111,10 @@ export function createBrainsRouter(db: Database.Database, options: BrainsRouterO
     if (result === "closed") {
       return c.json({ error: "creating a brain is closed: set KXTA_RELAY_ENROLL_SECRET on the server" }, 503);
     }
-    if (result === "denied") return c.json({ error: "invalid enrollment secret" }, 403);
+    if (result === "denied") {
+      authFailureLimiter?.consume(ip);
+      return c.json({ error: "invalid enrollment secret" }, 403);
+    }
     return c.json(
       {
         brain_id: result.brainId,
@@ -110,7 +128,12 @@ export function createBrainsRouter(db: Database.Database, options: BrainsRouterO
   });
 
   router.get("/brains/me", (c) => {
-    const who = authenticate(db, c.req.header("authorization"), pepper);
+    const auth = authenticateWithRateLimit(c, db, pepper, authFailureLimiter, trustProxy);
+    if (auth.limited) {
+      c.header("Retry-After", String(auth.retryAfterSeconds));
+      return c.json({ error: "too many authentication failures" }, 429);
+    }
+    const who = auth.who;
     if (who === null) return c.json({ error: "unauthorized" }, 401);
     const brain = store.getBrain(who.brainId)!;
     return c.json({
@@ -122,7 +145,12 @@ export function createBrainsRouter(db: Database.Database, options: BrainsRouterO
   });
 
   router.patch("/brains/me", async (c) => {
-    const who = authenticate(db, c.req.header("authorization"), pepper);
+    const auth = authenticateWithRateLimit(c, db, pepper, authFailureLimiter, trustProxy);
+    if (auth.limited) {
+      c.header("Retry-After", String(auth.retryAfterSeconds));
+      return c.json({ error: "too many authentication failures" }, 429);
+    }
+    const who = auth.who;
     if (who === null) return c.json({ error: "unauthorized" }, 401);
     const body = (await c.req.json().catch(() => null)) as { name?: unknown } | null;
     if (typeof body?.name !== "string" || body.name.trim() === "") return c.json({ error: "name is required" }, 400);
@@ -131,7 +159,12 @@ export function createBrainsRouter(db: Database.Database, options: BrainsRouterO
   });
 
   router.delete("/brains/me/machines/:machine_id", (c) => {
-    const who = authenticate(db, c.req.header("authorization"), pepper);
+    const auth = authenticateWithRateLimit(c, db, pepper, authFailureLimiter, trustProxy);
+    if (auth.limited) {
+      c.header("Retry-After", String(auth.retryAfterSeconds));
+      return c.json({ error: "too many authentication failures" }, 429);
+    }
+    const who = auth.who;
     if (who === null) return c.json({ error: "unauthorized" }, 401);
     return store.revokeMachine(who.brainId, c.req.param("machine_id"))
       ? c.body(null, 204)
@@ -139,7 +172,12 @@ export function createBrainsRouter(db: Database.Database, options: BrainsRouterO
   });
 
   router.get("/brains/snapshot", (c) => {
-    const who = authenticate(db, c.req.header("authorization"), pepper);
+    const auth = authenticateWithRateLimit(c, db, pepper, authFailureLimiter, trustProxy);
+    if (auth.limited) {
+      c.header("Retry-After", String(auth.retryAfterSeconds));
+      return c.json({ error: "too many authentication failures" }, 429);
+    }
+    const who = auth.who;
     if (who === null) return c.json({ error: "unauthorized" }, 401);
     const limit = parseLimit(c.req.query("limit"));
     if (limit === null) return c.json({ error: "limit must be a positive integer" }, 400);

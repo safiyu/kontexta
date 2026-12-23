@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createDatabase, closeDatabase, getDatabase } from "../src/db/index.js";
-import { createFileWatcher, type WatcherEvent } from "../src/watcher/index.js";
+import { createFileWatcher, handleWatcherAdd, updateFileHash, type WatcherEvent } from "../src/watcher/index.js";
 import { createFile } from "../src/files/index.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -68,6 +68,28 @@ describe("watcher", () => {
     expect(row).toBeDefined();
     expect(row!.path.endsWith(".mmd")).toBe(true);
     expect(row!.title.includes(".mmd")).toBe(false);
+  });
+
+  it("ignores symlinks inside knowledge pointing outside", () => {
+    const outsideDir = path.join(import.meta.dirname, "test-watch-outside");
+    fs.mkdirSync(outsideDir, { recursive: true });
+    const secretFile = path.join(outsideDir, "secret.md");
+    fs.writeFileSync(secretFile, "outside secret");
+
+    const linkPath = path.join(TEST_DATA, "knowledge", "escape-link.md");
+    try {
+      fs.symlinkSync(secretFile, linkPath);
+      const knowledgeDir = path.join(TEST_DATA, "knowledge");
+
+      handleWatcherAdd(linkPath, [knowledgeDir]);
+      updateFileHash(linkPath, [knowledgeDir]);
+
+      const db = getDatabase();
+      const row = db.prepare("SELECT id FROM files WHERE path = ?").get(linkPath);
+      expect(row).toBeUndefined();
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
   });
 
   it("can be closed without errors", async () => {

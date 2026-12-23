@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { getDataDir } from "../util/paths.js";
-import { assertPathInside } from "../util/safety.js";
+import { assertAbsolutePathInside, assertPathInside } from "../util/safety.js";
 import { UnappliableOpError } from "./errors.js";
 
 /** Path relative to this machine's data dir (forward slashes), or null when outside it. */
@@ -22,7 +22,7 @@ export function resolveSyncPath(absPath: unknown, relPath: unknown): string {
     if (typeof relPath === "string" && relPath !== "") return assertPathInside(base, relPath);
     if (typeof absPath === "string" && absPath !== "") {
       const abs = resolve(absPath);
-      if (abs === base || abs.startsWith(base + sep)) return abs;
+      if (abs === base || abs.startsWith(base + sep)) return assertAbsolutePathInside(base, absPath);
       // Ops from before rel_path existed carry only the origin's absolute path; re-root at its knowledge/ segment.
       const normalized = absPath.replace(/\\/g, "/");
       const idx = normalized.indexOf("/knowledge/");

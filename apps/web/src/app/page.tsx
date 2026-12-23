@@ -7,8 +7,15 @@ import { ensureDbInitialized } from "@/lib/db-init";
 
 export const dynamic = "force-dynamic";
 
-export default async function Page() {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ setup?: string }>;
+}) {
   ensureDbInitialized();
+
+  const sp = await searchParams;
+  const loginUrl = sp?.setup === "profile" ? "/login?setup=profile" : "/login";
 
   // If no master password is configured yet, send to /login for setup.
   let passwordHash: string | null = null;
@@ -16,11 +23,11 @@ export default async function Page() {
     passwordHash = getSetting("auth_password_hash");
   } catch {
     // Settings table not ready: redirect to login which will handle setup.
-    redirect("/login");
+    redirect(loginUrl);
   }
 
   if (!passwordHash) {
-    redirect("/login");
+    redirect(loginUrl);
   }
 
   // Password is configured: now enforce authentication.
@@ -33,7 +40,7 @@ export default async function Page() {
   };
 
   if (!checkAuth(req)) {
-    redirect("/login");
+    redirect(loginUrl);
   }
 
   return <HomePageClient />;

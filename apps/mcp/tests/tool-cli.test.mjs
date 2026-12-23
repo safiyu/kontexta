@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { ConfirmStore } from "../dist/hands/confirm.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const toolCli = resolve(here, "..", "dist", "tool-cli.js");
 
-function runTool(args, { cwd, dataDir, input } = {}) {
+function runTool(args, { cwd, dataDir, input, env } = {}) {
   const res = spawnSync(process.execPath, [toolCli, ...args], {
     cwd,
     input,
@@ -20,6 +20,7 @@ function runTool(args, { cwd, dataDir, input } = {}) {
       ...process.env,
       KONTEXTA_DATA_DIR: dataDir,
       KONTEXTA_CLI_MODE: "1",
+      ...env,
     },
   });
   return res;
@@ -250,6 +251,190 @@ test("tool-cli executes list, schema, context, create/search/read, journal, batc
       assert.match(bundleSymRes.stderr, /symlink/i);
       assert.equal(existsSync(join(projDir, "nonexistent-target-2.md")), false);
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("destructive tools require single-use confirmation token in call and batch", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kxta-destructive-"));
+  const dataDir = join(dir, "data");
+  const projDir = join(dir, "proj");
+  execFileSync(
+    process.execPath,
+    ["-e", `require('fs').mkdirSync(${JSON.stringify(dataDir)}, {recursive:true}); require('fs').mkdirSync(${JSON.stringify(projDir)}, {recursive:true});`],
+  );
+
+  try {
+    const createRes = runTool(["call", "files_create", "-"], {
+      cwd: projDir,
+      dataDir,
+      input: JSON.stringify({
+        files: [
+          {
+            destination: "knowledge",
+            kind: "note",
+            title: "Delete Me",
+            content: "# Delete Me\nTemporary note.",
+          },
+          {
+            destination: "knowledge",
+            kind: "note",
+            title: "Delete Via Batch",
+            content: "# Delete Via Batch\nTemporary note.",
+          },
+        ],
+      }),
+    });
+    assert.equal(createRes.status, 0, createRes.stderr);
+    const created = JSON.parse(createRes.stdout);
+    const id1 = created.created[0].id;
+    const id2 = created.created[1].id;
+
+    // 1. call files_delete without --confirm returns exit 2 and leaves file intact
+    const pendingRes = runTool(["call", "files_delete", JSON.stringify({ ids: [id1] })], {
+      cwd: projDir,
+      dataDir,
+    });
+    assert.equal(pendingRes.status, 2, pendingRes.stderr);
+    const pending = JSON.parse(pendingRes.stdout);
+    assert.equal(pending.status, "confirmation_required");
+    assert.equal(pending.tool, "files_delete");
+    assert.equal(typeof pending.confirm_token, "string");
+    assert.equal(runTool(["read", String(id1)], { cwd: projDir, dataDir }).status, 0);
+
+    // 2. token cannot be used on a different destructive tool
+    const wrongToolRes = runTool(["call", "folders_delete", "--confirm", pending.confirm_token], {
+      cwd: projDir,
+      dataDir,
+    });
+    assert.equal(wrongToolRes.status, 1);
+    assert.match(wrongToolRes.stderr, /Invalid, expired, or mismatched/);
+
+    // 3. token works once on matching tool and deletes the stashed file
+    const confirmRes = runTool(["call", "files_delete", "--confirm", pending.confirm_token], {
+      cwd: projDir,
+      dataDir,
+    });
+    assert.equal(confirmRes.status, 0, confirmRes.stderr);
+    assert.match(confirmRes.stdout, /deleted_count|deleted/);
+    assert.equal(runTool(["read", String(id1)], { cwd: projDir, dataDir }).status, 1);
+
+    // 4. token is single-use
+    const reuseRes = runTool(["call", "files_delete", "--confirm", pending.confirm_token], {
+      cwd: projDir,
+      dataDir,
+    });
+    assert.equal(reuseRes.status, 1);
+    assert.match(reuseRes.stderr, /Invalid, expired, or mismatched/);
+
+    // 5. batch enforces confirmation token on destructive tools
+    const batchPending = runTool(["batch"], {
+      cwd: projDir,
+      dataDir,
+      input: JSON.stringify({ tool: "files_delete", args: { ids: [id2] } }) + "\n",
+    });
+    assert.equal(batchPending.status, 1);
+    const batchItem = JSON.parse(batchPending.stdout.trim());
+    assert.equal(batchItem.status, "confirmation_required");
+    assert.equal(runTool(["read", String(id2)], { cwd: projDir, dataDir }).status, 0);
+
+    const batchConfirm = runTool(["batch"], {
+      cwd: projDir,
+      dataDir,
+      input: JSON.stringify({ tool: "files_delete", confirm: batchItem.confirm_token }) + "\n",
+    });
+    assert.equal(batchConfirm.status, 0, batchConfirm.stdout);
+    const batchDone = JSON.parse(batchConfirm.stdout.trim());
+    assert.equal(batchDone.isError, false);
+    assert.equal(runTool(["read", String(id2)], { cwd: projDir, dataDir }).status, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("tool-cli enforces binary-level deny_tools and allow_tools policies", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kxta-policy-"));
+  const dataDir = join(dir, "data");
+  const projDir = join(dir, "proj");
+  execFileSync(
+    process.execPath,
+    ["-e", `require('fs').mkdirSync(${JSON.stringify(dataDir)}, {recursive:true}); require('fs').mkdirSync(${JSON.stringify(projDir)}, {recursive:true});`],
+  );
+
+  try {
+    // 1. KONTEXTA_DENY_TOOLS blocks before confirmation token issuance and matches wildcards
+    const denyRes = runTool(["call", "files_delete", '{"ids":[1]}'], {
+      cwd: projDir,
+      dataDir,
+      env: { KONTEXTA_DENY_TOOLS: "files_delete,hands_*" },
+    });
+    assert.equal(denyRes.status, 1);
+    assert.match(denyRes.stderr, /denied by policy/i);
+
+    const denyWildRes = runTool(["call", "hands_list", "{}"], {
+      cwd: projDir,
+      dataDir,
+      env: { KONTEXTA_DENY_TOOLS: "files_delete,hands_*" },
+    });
+    assert.equal(denyWildRes.status, 1);
+    assert.match(denyWildRes.stderr, /denied by policy/i);
+
+    const allowedSearch = runTool(["search", "anything"], {
+      cwd: projDir,
+      dataDir,
+      env: { KONTEXTA_DENY_TOOLS: "files_delete,hands_*" },
+    });
+    assert.equal(allowedSearch.status, 0, allowedSearch.stderr);
+
+    // 2. KONTEXTA_ALLOW_TOOLS restricts both ergonomic commands and call
+    const allowSearch = runTool(["search", "anything"], {
+      cwd: projDir,
+      dataDir,
+      env: { KONTEXTA_ALLOW_TOOLS: "files_search,files_read" },
+    });
+    assert.equal(allowSearch.status, 0, allowSearch.stderr);
+
+    const blockJournal = runTool(["journal", "note", "blocked"], {
+      cwd: projDir,
+      dataDir,
+      env: { KONTEXTA_ALLOW_TOOLS: "files_search,files_read" },
+    });
+    assert.equal(blockJournal.status, 1);
+    assert.match(blockJournal.stderr, /not allowed by policy/i);
+
+    const blockCreate = runTool(["call", "files_create", "{}"], {
+      cwd: projDir,
+      dataDir,
+      env: { KONTEXTA_ALLOW_TOOLS: "files_search,files_read" },
+    });
+    assert.equal(blockCreate.status, 1);
+    assert.match(blockCreate.stderr, /not allowed by policy/i);
+
+    // 3. policy.json deny wins over KONTEXTA_ALLOW_TOOLS=*
+    writeFileSync(
+      join(dataDir, "policy.json"),
+      JSON.stringify({ deny_tools: ["tags_*"] }),
+      "utf8",
+    );
+    const denyWins = runTool(["call", "tags_list", "{}"], {
+      cwd: projDir,
+      dataDir,
+      env: { KONTEXTA_ALLOW_TOOLS: "*" },
+    });
+    assert.equal(denyWins.status, 1);
+    assert.match(denyWins.stderr, /denied by policy/i);
+
+    // 4. invalid KONTEXTA_POLICY_FILE fails closed
+    const badPolicyPath = join(dir, "bad-policy.json");
+    writeFileSync(badPolicyPath, "{not-valid-json", "utf8");
+    const badPolicyRes = runTool(["search", "anything"], {
+      cwd: projDir,
+      dataDir,
+      env: { KONTEXTA_POLICY_FILE: badPolicyPath },
+    });
+    assert.equal(badPolicyRes.status, 1);
+    assert.match(badPolicyRes.stderr, /Invalid JSON in tool policy file/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

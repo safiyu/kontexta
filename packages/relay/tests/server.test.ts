@@ -19,6 +19,7 @@ import {
   MAX_OPS_LIMIT,
 } from "../src/routes/ops.js";
 import { createBrainsRouter } from "../src/routes/brains.js";
+import { RateLimiter } from "../src/rate-limit.js";
 import { DEFAULT_PEPPER, hashToken } from "../src/auth.js";
 import { randomBytes } from "node:crypto";
 import { VERSION } from "../src/index.js";
@@ -351,5 +352,93 @@ describe("default database path", () => {
     expect(p.startsWith(homedir())).toBe(true);
     expect(p.endsWith("relay.db")).toBe(true);
     expect(p.startsWith("/data")).toBe(false);
+  });
+});
+
+describe("rate limiting", () => {
+  it("blocks /ops after repeated auth failures with 429 and Retry-After until window expires", async () => {
+    let now = 1_000_000;
+    const limiter = new RateLimiter({ limit: 2, windowMs: 10_000, now: () => now });
+    const rlApp = new Hono();
+    rlApp.route("/", createOpsRouter(db, { authFailureLimiter: limiter }));
+    rlApp.route("/", createBrainsRouter(db, { allowOpenCreate: true, authFailureLimiter: limiter }));
+
+    expect((await rlApp.request("/ops", { headers: { authorization: "Bearer bad1" } })).status).toBe(401);
+    expect((await rlApp.request("/ops", { headers: { authorization: "Bearer bad2" } })).status).toBe(401);
+
+    const blocked = await rlApp.request("/ops", { headers: { authorization: "Bearer bad3" } });
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+
+    now += 10_001;
+    expect((await rlApp.request("/ops", { headers: { authorization: "Bearer bad4" } })).status).toBe(401);
+  });
+
+  it("limits POST /brains/join and records denied enroll secrets", async () => {
+    let now = 2_000_000;
+    const joinLimiter = new RateLimiter({ limit: 2, windowMs: 30_000, now: () => now });
+    const authLimiter = new RateLimiter({ limit: 1, windowMs: 30_000, now: () => now });
+    const rlApp = new Hono();
+    rlApp.route("/", createOpsRouter(db, { authFailureLimiter: authLimiter }));
+    rlApp.route(
+      "/",
+      createBrainsRouter(db, {
+        enrollSecret: "real-secret",
+        joinLimiter,
+        authFailureLimiter: authLimiter,
+      }),
+    );
+
+    const joinBody = JSON.stringify({ route_id: randomBytes(32).toString("hex"), machine_id: MACHINE_A });
+    const r1 = await rlApp.request("/brains/join", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-enroll-secret": "wrong" },
+      body: joinBody,
+    });
+    expect(r1.status).toBe(403);
+    // Auth failure from denied enroll secret also trips /ops limiter
+    expect((await rlApp.request("/ops")).status).toBe(429);
+
+    const r2 = await rlApp.request("/brains/join", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-enroll-secret": "real-secret" },
+      body: joinBody,
+    });
+    expect(r2.status).toBe(201);
+
+    const r3 = await rlApp.request("/brains/join", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-enroll-secret": "real-secret" },
+      body: joinBody,
+    });
+    expect(r3.status).toBe(429);
+    expect(Number(r3.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+  });
+
+  it("ignores X-Forwarded-For unless trustProxy is true", async () => {
+    const untrustedLimiter = new RateLimiter({ limit: 1, windowMs: 60_000 });
+    const untrustedApp = new Hono();
+    untrustedApp.route("/", createOpsRouter(db, { authFailureLimiter: untrustedLimiter, trustProxy: false }));
+
+    expect((await untrustedApp.request("/ops", { headers: { "x-forwarded-for": "1.1.1.1" } })).status).toBe(401);
+    expect((await untrustedApp.request("/ops", { headers: { "x-forwarded-for": "2.2.2.2" } })).status).toBe(429);
+
+    const trustedLimiter = new RateLimiter({ limit: 1, windowMs: 60_000 });
+    const trustedApp = new Hono();
+    trustedApp.route("/", createOpsRouter(db, { authFailureLimiter: trustedLimiter, trustProxy: true }));
+
+    expect((await trustedApp.request("/ops", { headers: { "x-forwarded-for": "1.1.1.1" } })).status).toBe(401);
+    expect((await trustedApp.request("/ops", { headers: { "x-forwarded-for": "2.2.2.2" } })).status).toBe(401);
+    expect((await trustedApp.request("/ops", { headers: { "x-forwarded-for": "1.1.1.1" } })).status).toBe(429);
+  });
+
+  it("caps tracked keys via maxKeys", () => {
+    const limiter = new RateLimiter({ limit: 5, windowMs: 60_000, maxKeys: 3 });
+    limiter.consume("a");
+    limiter.consume("b");
+    limiter.consume("c");
+    limiter.consume("d");
+    limiter.consume("e");
+    expect(limiter.size).toBeLessThanOrEqual(3);
   });
 });

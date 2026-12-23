@@ -1,5 +1,16 @@
 # Changelog
 
+## 8.4.1 (2026-12-23)
+
+### Added
+
+- **Guided 1-step onboarding (`kontexta setup`).** Auto-discovers installed AI coding agents on macOS, Linux, and Windows, connects native MCP (or automatically falls back to the zero-daemon Agent Skill when MCP is blocked), and opens your browser directly to set your master password and personal profile.
+- **Safer destructive commands & tool policies in CLI mode.** Deleting notes, folders, reports, or calendar items via the CLI now requires a 60-second single-use confirmation token, and teams can restrict which tools the CLI is allowed to run via `policy.json` or environment variables.
+
+### Security
+
+- **Hardened file safety & sync relay rate limits.** Blocked symlink escapes across file operations, sync apply, and the file watcher, and added per-IP rate limiting to the sync relay to protect against repeated failed logins and join floods.
+
 ## 8.4.0 (2026-12-13)
 
 ### Added

@@ -444,9 +444,11 @@ function updateExistingRuleFile(
     skipped.push({ path: rel, reason: "escape" });
     return;
   }
-  const absPath = resolveInside(projectPath, rel);
-  if (!absPath) {
-    skipped.push({ path: rel, reason: "escape" });
+  let absPath: string;
+  try {
+    absPath = assertPathInside(projectPath, rel);
+  } catch (e: any) {
+    skipped.push({ path: rel, reason: /symlink/i.test(String(e?.message ?? "")) ? "symlink" : "escape" });
     return;
   }
 

@@ -2,12 +2,57 @@
  * Shared safety helpers: path containment validation, SQL LIKE escaping,
  * per-key async mutex.
  */
-import { resolve, sep, isAbsolute } from "node:path";
+import { lstatSync, realpathSync } from "node:fs";
+import { join, relative, resolve, sep, isAbsolute } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
- * Throws if `name` resolves outside `base`. Rejects absolute paths, ".."
- * traversal, and null bytes. Returns the resolved absolute path on success.
+ * Verifies that no segment inside `baseResolved` on the way to `targetResolved`
+ * is a symlink (including dangling symlinks) and that the deepest existing
+ * ancestor resolves inside `realpathSync(baseResolved)`.
+ *
+ * Silently returns when `baseResolved` itself does not exist on disk so
+ * lexical-only checks against hypothetical base paths continue to work.
+ */
+function assertNoSymlinkEscape(baseResolved: string, targetResolved: string): void {
+  try {
+    lstatSync(baseResolved);
+  } catch (e: any) {
+    if (e?.code === "ENOENT") return;
+    throw e;
+  }
+
+  const realBase = realpathSync(baseResolved);
+  const rel = relative(baseResolved, targetResolved);
+  const segments = rel ? rel.split(sep).filter(Boolean) : [];
+
+  let cur = baseResolved;
+  let deepestExisting = baseResolved;
+  for (const seg of segments) {
+    cur = join(cur, seg);
+    let st;
+    try {
+      st = lstatSync(cur);
+    } catch (e: any) {
+      if (e?.code === "ENOENT" || e?.code === "ENOTDIR") break;
+      throw e;
+    }
+    if (st.isSymbolicLink()) {
+      throw new Error("Invalid path: symlinks are not allowed");
+    }
+    deepestExisting = cur;
+  }
+
+  const realDeepest = realpathSync(deepestExisting);
+  if (realDeepest !== realBase && !realDeepest.startsWith(realBase + sep)) {
+    throw new Error("Invalid path: escapes base directory via symlink");
+  }
+}
+
+/**
+ * Throws if `name` resolves outside `base` or traverses/targets a symlink
+ * inside `base`. Rejects absolute paths, ".." traversal, and null bytes.
+ * Returns the resolved absolute path on success.
  */
 export function assertPathInside(base: string, name: string): string {
   if (typeof name !== "string" || name.length === 0) {
@@ -24,7 +69,29 @@ export function assertPathInside(base: string, name: string): string {
   if (target !== baseResolved && !target.startsWith(baseResolved + sep)) {
     throw new Error("Invalid path: escapes base directory");
   }
+  assertNoSymlinkEscape(baseResolved, target);
   return target;
+}
+
+/**
+ * Throws if an absolute path `absTarget` resolves outside `base`, contains a
+ * null byte, or traverses/targets a symlink inside `base`.
+ * Returns the resolved absolute path on success.
+ */
+export function assertAbsolutePathInside(base: string, absTarget: string): string {
+  if (typeof absTarget !== "string" || absTarget.length === 0) {
+    throw new Error("Invalid path: empty");
+  }
+  if (absTarget.includes("\0")) {
+    throw new Error("Invalid path: null byte");
+  }
+  const baseResolved = resolve(base);
+  const targetResolved = resolve(absTarget);
+  if (targetResolved !== baseResolved && !targetResolved.startsWith(baseResolved + sep)) {
+    throw new Error("Invalid path: escapes base directory");
+  }
+  assertNoSymlinkEscape(baseResolved, targetResolved);
+  return targetResolved;
 }
 
 /** Escape SQL LIKE metacharacters (%, _, \). Use with `ESCAPE '\'`. */

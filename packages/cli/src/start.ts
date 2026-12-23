@@ -31,7 +31,7 @@ async function waitHealth(port: number, timeoutMs = 30_000): Promise<void> {
   throw new Error(`Health check timed out after ${timeoutMs}ms`);
 }
 
-export async function runStart(): Promise<never> {
+export async function runStart(opts?: { openPath?: string; noOpen?: boolean; skipReconcile?: boolean }): Promise<never> {
   const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
   if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 5)) {
     process.stderr.write(
@@ -56,7 +56,7 @@ export async function runStart(): Promise<never> {
   const data = resolveDataDir();
   process.stdout.write(`Using data at ${data.path}\n`);
 
-  if (!process.env.KONTEXTA_NO_HOOKS) {
+  if (!opts?.skipReconcile && !process.env.KONTEXTA_NO_HOOKS) {
     try {
       const { runHooks } = await import('./hooks.js');
       await runHooks(['reconcile'], { ...process.env, KONTEXTA_DATA_DIR: data.path });
@@ -126,10 +126,11 @@ export async function runStart(): Promise<never> {
 
   // Match the address we bind (HOSTNAME=127.0.0.1) — printing/opening
   // localhost is confusing when localhost resolves to ::1 first on IPv6 hosts.
-  const url = `http://127.0.0.1:${port}`;
-  process.stdout.write(`Kontexta is ready at ${url}\n`);
-  if (!process.env.KONTEXTA_NO_OPEN) {
-    try { await open(url); } catch { /* headless env — URL already printed */ }
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const openUrl = `${baseUrl}${opts?.openPath ?? ''}`;
+  process.stdout.write(`Kontexta is ready at ${baseUrl}\n`);
+  if (!opts?.noOpen && !process.env.KONTEXTA_NO_OPEN) {
+    try { await open(openUrl); } catch { /* headless env — URL already printed */ }
   }
 
   return new Promise<never>(() => {});
