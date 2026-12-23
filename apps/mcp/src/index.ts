@@ -1842,7 +1842,12 @@ IDEMPOTENT: re-running with the same files copies nothing if the content is unch
         try {
           abs = assertPathInside(projectPath, rel);
         } catch {
-          skipped.push({ source_path: rel, reason: "outside_project" });
+          // assertPathInside also rejects symlinks; lstat the lexical join so
+          // the skip reason distinguishes "symlink" from a real containment
+          // failure (stat-only, so a traversal path here is harmless).
+          let st;
+          try { st = lstatSync(join(projectPath, rel)); } catch { st = null; }
+          skipped.push({ source_path: rel, reason: st?.isSymbolicLink() ? "symlink" : "outside_project" });
           continue;
         }
 
@@ -1912,10 +1917,10 @@ server.tool(
   "resources_clip_url",
   "SIDE-EFFECTFUL: fetches an EXTERNAL URL and writes a NEW KB file. Downloads the page, extracts the main article via Readability, converts to markdown, and saves it under `knowledge/urlclips/`. Auto-classified as content_class='dictionary' (clipped external references are treated as authoritative reference material). NOT idempotent / no de-dup: re-clipping the same URL creates a second file. AUTH: anonymous by default; pass `headers` (e.g. `{Cookie: 'session=...'}` or `{Authorization: 'Bearer ...'}`) to clip behind logins. Kontexta does not rate-limit but the upstream may throttle. On auth-required pages returns isError with `code: AUTH_REQUIRED`, optional `login_url`, and a hint to retry with `headers`. Returns `{file_id, path, title, source}`. Use to ingest external docs into the KB.",
   {
-    url: z.string().url().describe("The URL to clip"),
+    url: z.url().describe("The URL to clip"),
     title: z.string().optional().describe("Optional title override (defaults to the page's <title>)"),
     headers: z
-      .record(z.string())
+      .record(z.string(), z.string())
       .optional()
       .describe("Optional HTTP headers to forward with the fetch (e.g. {\"Cookie\": \"session=...\"} or {\"Authorization\": \"Bearer ...\"}). Use to clip pages behind auth walls after AUTH_REQUIRED."),
   },

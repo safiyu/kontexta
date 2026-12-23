@@ -60,25 +60,24 @@
     "prepublishOnly": "pnpm run build:npm"
   },
   "dependencies": {
-    "@huggingface/transformers": "^4.3.0",
-    "@modelcontextprotocol/sdk": "^1.12.0",
+    "@huggingface/transformers": "^4.3.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@mozilla/readability": "^0.6.0",
-    "chokidar": "^4.0.0",
-    "dompurify": "^3.4.14",
-    "glob": "^11.0.0",
+    "chokidar": "^4.0.3",
+    "dompurify": "^3.5.2",
     "jsdom": "^29.1.1",
-    "kontexta-reranker-model": "^1.0.0",
-    "simple-git": "^3.27.0",
-    "turndown": "^7.2.4",
-    "undici": "^7.0.0",
+    "kontexta-reranker-model": "workspace:^",
+    "simple-git": "^4.3.0",
+    "turndown": "^7.2.5",
+    "undici": "^7.30.5",
     "yaml": "^2.9.1",
-    "zod": "^3.24.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^22.20.8",
     "kxta-core": "workspace:*",
-    "tsup": "^8.3.0",
-    "typescript": "^5.7.0"
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3"
   },
   "rulesVersion": "3.3.0"
 }

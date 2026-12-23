@@ -20,24 +20,24 @@
     "dev": "tsc --watch"
   },
   "dependencies": {
-    "@puppeteer/browsers": "^3.2.2",
+    "@puppeteer/browsers": "^3.3.3",
     "dejavu-fonts-ttf": "^2.37.3",
     "gray-matter": "^4.0.3",
-    "html-to-pdfmake": "^2.5.33",
-    "js-yaml": "^4.1.0",
+    "html-to-pdfmake": "^2.6.2",
+    "js-yaml": "^4.3.3",
     "jsdom": "^29.1.1",
     "kxta-core": "workspace:*",
-    "markdown-it": "^14.1.0",
-    "pdfmake": "^0.3.11",
-    "puppeteer-core": "^25.10.0"
+    "markdown-it": "^14.4.0",
+    "pdfmake": "^0.3.16",
+    "puppeteer-core": "^25.19.0"
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
     "@types/jsdom": "^28.0.3",
-    "@types/markdown-it": "^14.1.2",
-    "@types/node": "^22.0.0",
-    "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
   },
   "rulesVersion": "3.3.0"
 }
