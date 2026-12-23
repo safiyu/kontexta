@@ -89,6 +89,13 @@ function parseNonNegativeInt(raw: string | undefined, fallback: number): number 
   return Number.isInteger(n) && n >= 0 ? n : fallback;
 }
 
+/** Parse a positive integer env var, falling back to `fallback` on zero, negative, or malformed values. */
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
 /**
  * Build the full Hono application (router + top-level 404 + error handler).
  * Exported separately from `main` so a test or a different host (e.g. a
@@ -98,7 +105,7 @@ function parseNonNegativeInt(raw: string | undefined, fallback: number): number 
 export function createApp(db: ReturnType<typeof openDatabase>): Hono {
   const app = new Hono();
   const pepper = process.env.KXTA_RELAY_PEPPER || DEFAULT_PEPPER;
-  const windowMs = Math.max(1, parseNonNegativeInt(process.env.KXTA_RELAY_RATE_WINDOW_MS, 60_000));
+  const windowMs = parsePositiveInt(process.env.KXTA_RELAY_RATE_WINDOW_MS, 60_000);
   const authFailLimit = parseNonNegativeInt(process.env.KXTA_RELAY_AUTH_FAIL_LIMIT, 30);
   const joinLimit = parseNonNegativeInt(process.env.KXTA_RELAY_JOIN_LIMIT, 30);
   const trustProxy = process.env.KXTA_RELAY_TRUST_PROXY === "1";

@@ -568,12 +568,21 @@ async function dispatchToolCli(argv: string[]): Promise<number> {
     assertToolAllowed(toolName);
 
     let raw = positionals[1] ?? "{}";
+    if (confirmToken && isDestructiveTool(toolName) && positionals[1] !== undefined) {
+      process.stderr.write("Do not pass JSON args alongside --confirm; confirmation executes the stashed arguments\n");
+      return 1;
+    }
     if (raw === "-") {
       raw = await readStdin();
     }
     let parsed: Record<string, unknown>;
     try {
-      parsed = JSON.parse(raw || "{}");
+      const val = JSON.parse(raw || "{}");
+      if (val === null || typeof val !== "object" || Array.isArray(val)) {
+        process.stderr.write("invalid JSON args: expected a JSON object\n");
+        return 1;
+      }
+      parsed = val as Record<string, unknown>;
     } catch (e: any) {
       process.stderr.write(`invalid JSON args: ${e?.message ?? e}\n`);
       return 1;
@@ -751,6 +760,7 @@ async function dispatchToolCli(argv: string[]): Promise<number> {
         actionsSection = resultText(actionsRes) || "_Unavailable_";
       }
 
+      assertToolAllowed("files_list");
       const kbFiles = listFiles({ dataDir: getDataDir(), filters: { project_id: null, include_content: false } });
       const sorted = [...kbFiles].sort((a, b) => {
         const rank = (c: string | null) => (c === "dictionary" ? 0 : c === "note" ? 1 : 2);

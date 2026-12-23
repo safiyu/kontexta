@@ -1,10 +1,10 @@
 import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { getDataDir } from "kxta-core";
 
 export interface ToolPolicy {
   deny_tools: string[];
-  allow_tools: string[];
+  allow_tools?: string[];
 }
 
 function escapeRegExp(literal: string): string {
@@ -19,17 +19,21 @@ export function matchesToolPattern(toolName: string, pattern: string): boolean {
   return new RegExp(regexSrc).test(toolName);
 }
 
-function parseCsvList(raw: string | undefined): string[] {
-  if (!raw) return [];
+function parseOptionalCsvList(raw: string | undefined): string[] | undefined {
+  if (raw === undefined || raw.trim() === "") return undefined;
   return raw
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
 }
 
-function parseStringArrayField(obj: Record<string, unknown>, key: string, source: string): string[] {
+function parseOptionalStringArrayField(
+  obj: Record<string, unknown>,
+  key: string,
+  source: string,
+): string[] | undefined {
   const val = obj[key];
-  if (val === undefined) return [];
+  if (val === undefined) return undefined;
   if (!Array.isArray(val) || !val.every((item) => typeof item === "string")) {
     throw new Error(`Invalid tool policy in ${source}: "${key}" must be an array of strings`);
   }
@@ -70,8 +74,8 @@ function readPolicyFile(filePath: string, required: boolean): ToolPolicy | null 
   }
   const obj = parsed as Record<string, unknown>;
   return {
-    deny_tools: parseStringArrayField(obj, "deny_tools", filePath),
-    allow_tools: parseStringArrayField(obj, "allow_tools", filePath),
+    deny_tools: parseOptionalStringArrayField(obj, "deny_tools", filePath) ?? [],
+    allow_tools: parseOptionalStringArrayField(obj, "allow_tools", filePath),
   };
 }
 
@@ -79,17 +83,31 @@ export function loadToolPolicy(
   dataDir?: string,
   env: NodeJS.ProcessEnv = process.env,
 ): { denyLists: string[][]; allowLists: string[][] } {
+  const defaultPolicyPath = join(dataDir ?? getDataDir(), "policy.json");
+  const defaultPolicy = readPolicyFile(defaultPolicyPath, false);
+
   const explicitPolicy = env.KONTEXTA_POLICY_FILE?.trim();
-  const policyPath = explicitPolicy || join(dataDir ?? getDataDir(), "policy.json");
-  const filePolicy = readPolicyFile(policyPath, Boolean(explicitPolicy));
+  const explicitFilePolicy =
+    explicitPolicy && resolve(explicitPolicy) !== resolve(defaultPolicyPath)
+      ? readPolicyFile(explicitPolicy, true)
+      : null;
 
-  const envDeny = parseCsvList(env.KONTEXTA_DENY_TOOLS);
-  const envAllow = parseCsvList(env.KONTEXTA_ALLOW_TOOLS);
+  const envDeny = parseOptionalCsvList(env.KONTEXTA_DENY_TOOLS) ?? [];
+  const envAllow = parseOptionalCsvList(env.KONTEXTA_ALLOW_TOOLS);
 
-  return {
-    denyLists: [filePolicy?.deny_tools ?? [], envDeny].filter((l) => l.length > 0),
-    allowLists: [filePolicy?.allow_tools ?? [], envAllow].filter((l) => l.length > 0),
-  };
+  const denyLists = [
+    defaultPolicy?.deny_tools ?? [],
+    explicitFilePolicy?.deny_tools ?? [],
+    envDeny,
+  ].filter((l) => l.length > 0);
+
+  // Preserve explicitly empty allow_tools lists (`[]`) so they fail closed (deny all).
+  const allowLists: string[][] = [];
+  if (defaultPolicy?.allow_tools !== undefined) allowLists.push(defaultPolicy.allow_tools);
+  if (explicitFilePolicy?.allow_tools !== undefined) allowLists.push(explicitFilePolicy.allow_tools);
+  if (envAllow !== undefined) allowLists.push(envAllow);
+
+  return { denyLists, allowLists };
 }
 
 export function checkToolPolicy(

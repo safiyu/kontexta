@@ -152,4 +152,99 @@ describe("remote sync path safety", () => {
     await expect(applyRemoteOp(rmFolderOp)).rejects.toThrow(UnappliableOpError);
     expect(existsSync(secretPath)).toBe(true);
   });
+
+  it("applyRemoteOp rejects root control files, root dot, and deleting sync root directories without committing DB rows", async () => {
+    const db = getDatabase();
+    const policyPath = join(dataDir, "policy.json");
+    writeFileSync(policyPath, JSON.stringify({ deny_tools: ["files_delete"] }), "utf8");
+
+    const blockedRelPaths = [
+      "policy.json",
+      "hands-pending.json",
+      "destructive-pending.json",
+      ".git/config",
+      ".",
+    ];
+    for (let i = 0; i < blockedRelPaths.length; i++) {
+      const rel = blockedRelPaths[i];
+      const gid = `2${i}@peer1`;
+      const createOp: Op = {
+        gid,
+        kind: "file.create",
+        origin: "peer1",
+        base_version: null,
+        payload: {
+          path: join(dataDir, rel),
+          rel_path: rel,
+          title: "bad",
+          content: "{}",
+        },
+        created_at: Date.now(),
+      };
+      await expect(applyRemoteOp(createOp)).rejects.toThrow(UnappliableOpError);
+      expect(db.prepare("SELECT id FROM files WHERE gid = ?").get(gid)).toBeUndefined();
+    }
+    expect(JSON.parse(readFileSync(policyPath, "utf8"))).toEqual({ deny_tools: ["files_delete"] });
+
+    // Refuses updating policy.json too
+    await expect(
+      applyRemoteOp({
+        gid: "30@peer1",
+        kind: "file.update",
+        origin: "peer1",
+        base_version: 1,
+        payload: { path: policyPath, rel_path: "policy.json", content: "{}" },
+        created_at: Date.now(),
+      }),
+    ).rejects.toThrow(UnappliableOpError);
+    expect(JSON.parse(readFileSync(policyPath, "utf8"))).toEqual({ deny_tools: ["files_delete"] });
+
+    // Refuses deleting the knowledge root folder itself
+    const validNote = join(dataDir, "knowledge", "keep-root.md");
+    writeFileSync(validNote, "safe", "utf8");
+    await expect(
+      applyRemoteOp({
+        gid: "31@peer1",
+        kind: "folder.delete",
+        origin: "peer1",
+        base_version: 0,
+        payload: { path: join(dataDir, "knowledge"), rel_path: "knowledge" },
+        created_at: Date.now(),
+      }),
+    ).rejects.toThrow(UnappliableOpError);
+    expect(existsSync(validNote)).toBe(true);
+
+    // Valid knowledge/ and projects/ paths still succeed
+    const okKb: Op = {
+      gid: "32@peer1",
+      kind: "file.create",
+      origin: "peer1",
+      base_version: null,
+      payload: {
+        path: join(dataDir, "knowledge", "ok.md"),
+        rel_path: "knowledge/ok.md",
+        title: "ok",
+        content: "hello",
+      },
+      created_at: Date.now(),
+    };
+    await applyRemoteOp(okKb);
+    expect(readFileSync(join(dataDir, "knowledge", "ok.md"), "utf8")).toBe("hello");
+
+    const okProj: Op = {
+      gid: "33@peer1",
+      kind: "file.create",
+      origin: "peer1",
+      base_version: null,
+      payload: {
+        path: join(dataDir, "projects", "demo", "note.md"),
+        rel_path: "projects/demo/note.md",
+        title: "note",
+        content: "proj",
+      },
+      created_at: Date.now(),
+    };
+    await applyRemoteOp(okProj);
+    expect(readFileSync(join(dataDir, "projects", "demo", "note.md"), "utf8")).toBe("proj");
+  });
 });

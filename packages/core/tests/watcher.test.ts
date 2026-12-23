@@ -92,6 +92,31 @@ describe("watcher", () => {
     }
   });
 
+  it("updateFileHash ignores regular files reached through a symlinked directory or outside watched roots", () => {
+    const outsideDir = path.join(import.meta.dirname, "test-watch-outside-dir");
+    fs.mkdirSync(outsideDir, { recursive: true });
+    const secretFile = path.join(outsideDir, "secret.md");
+    fs.writeFileSync(secretFile, "outside secret");
+
+    const dirLink = path.join(TEST_DATA, "knowledge", "linked-dir");
+    try {
+      fs.symlinkSync(outsideDir, dirLink);
+      const knowledgeDir = path.join(TEST_DATA, "knowledge");
+      const linkedFile = path.join(dirLink, "secret.md");
+
+      // Inside knowledgeDirs via symlinked directory
+      updateFileHash(linkedFile, [knowledgeDir]);
+      // Outside any registered project or knowledgeDirs (empty knowledgeDirs)
+      updateFileHash(secretFile, []);
+
+      const db = getDatabase();
+      expect(db.prepare("SELECT id FROM files WHERE path = ?").get(linkedFile)).toBeUndefined();
+      expect(db.prepare("SELECT id FROM files WHERE path = ?").get(secretFile)).toBeUndefined();
+    } finally {
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
   it("can be closed without errors", async () => {
     const watcher = createFileWatcher([TEST_DATA], () => {});
     await new Promise((r) => setTimeout(r, 200));

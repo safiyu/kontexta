@@ -342,7 +342,8 @@ export function updateFileHash(filePath: string, knowledgeDirs: string[] = []): 
       const kd = knowledgeDirs.find((dir) => isUnder(filePath, dir));
       if (kd) matchedRoot = kd;
     }
-    if (matchedRoot !== null && !isSafeWatchedPath(filePath, matchedRoot)) return;
+    if (matchedRoot === null) return;
+    if (!isSafeWatchedPath(filePath, matchedRoot)) return;
 
     const content = fs.readFileSync(filePath, "utf-8");
     const hash = crypto.createHash("sha256").update(content).digest("hex");

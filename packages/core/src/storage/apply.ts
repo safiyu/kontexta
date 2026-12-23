@@ -26,7 +26,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { writeFileSync, mkdirSync, rmSync, existsSync, renameSync } from "node:fs";
 import { getDataDir } from "../util/paths.js";
-import { dirname, basename, resolve } from "node:path";
+import { dirname, basename, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import type { Database } from "../db/sqlite.js";
 import { parseOp, type Op } from "./op.js";
@@ -246,7 +246,9 @@ function parkIfPathTaken(op: Op, db: Database, path: string, content: string): b
   return true;
 }
 
-/** Validate a strict child path inside the data dir (rejects root, traversal, and symlinks). */
+const ALLOWED_SYNC_ROOTS = new Set(["knowledge", "projects", "reports"]);
+
+/** Validate a strict child path inside an allowed sync subtree of the data dir (rejects root, control files, traversal, and symlinks). */
 function assertStrictDataDirPath(target: string): string {
   const base = resolve(getDataDir());
   let checked: string;
@@ -257,6 +259,11 @@ function assertStrictDataDirPath(target: string): string {
   }
   if (checked === base) {
     throw new UnappliableOpError("remote op targets the data directory itself");
+  }
+  const rel = relative(base, checked);
+  const segments = rel.split(sep).filter(Boolean);
+  if (segments.length < 2 || !ALLOWED_SYNC_ROOTS.has(segments[0])) {
+    throw new UnappliableOpError(`remote op path outside allowed sync roots: ${rel}`);
   }
   return checked;
 }
@@ -278,7 +285,7 @@ async function applyFileCreate(op: Op, db: Database): Promise<void> {
   if (typeof payload.path !== "string" || !payload.path) {
     throw new Error(`applyRemoteOp: file.create missing path in payload for gid ${op.gid}`);
   }
-  const filePath = resolveSyncPath(payload.path, payload.rel_path);
+  const filePath = assertStrictDataDirPath(resolveSyncPath(payload.path, payload.rel_path));
   const projectId = localProjectId(db, payload.project_gid);
   if (parkIfPathTaken(op, db, filePath, typeof payload.content === "string" ? payload.content : "")) return;
   const content = typeof payload.content === "string" ? payload.content : "";
@@ -553,13 +560,9 @@ async function applyFolderDelete(op: Op, _db: Database): Promise<void> {
   }
 }
 
-/** Folder ops may only touch a strict subfolder of the data dir, never the data dir itself. */
+/** Folder ops may only touch a strict subfolder inside an allowed sync root, never the data dir or root itself. */
 function resolveFolderPath(payload: { path?: string; rel_path?: string }): string {
-  const target = resolveSyncPath(payload.path, payload.rel_path);
-  if (target === resolve(getDataDir())) {
-    throw new UnappliableOpError("folder op targets the data directory itself");
-  }
-  return target;
+  return assertStrictDataDirPath(resolveSyncPath(payload.path, payload.rel_path));
 }
 
 // ---------------------------------------------------------------------------

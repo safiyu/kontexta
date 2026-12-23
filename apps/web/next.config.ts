@@ -56,11 +56,10 @@ const publishRequire = createRequire(join(kxtaPublishDir, "package.json"));
 const pdfmakeDir = dirname(publishRequire.resolve("pdfmake/package.json"));
 const pdfmakeRequire = createRequire(join(pdfmakeDir, "package.json"));
 // pdfkit >= 0.21 dropped the standard-14 *.afm metrics (fonts are JS
-// modules now); js/data holds only ICC profiles. Resolve pdfkit's main
-// entry — its exports map defines "." but not deep subpaths — and derive
-// the data dir from there.
+// modules now); data holds only ICC profiles. pdfmakeRequire.resolve("pdfkit")
+// resolves to pdfkit/js/pdfkit.js so dirname(...) is already pdfkit/js.
 const pdfkitDir = dirname(pdfmakeRequire.resolve("pdfkit"));
-const pdfkitDataDir = join(pdfkitDir, "js", "data");
+const pdfkitDataDir = join(pdfkitDir, "data");
 // DejaVu Sans TTFs are read by kxta-publish/render/pdf via
 // `require.resolve("dejavu-fonts-ttf/ttf/DejaVuSans.ttf")`. Same tracer
 // story as the pdfkit .afm files: the read happens through a runtime

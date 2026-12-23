@@ -8,7 +8,6 @@ import {
   openSync,
   readFileSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -73,8 +72,8 @@ export class DestructiveConfirmStore {
       } catch (e: any) {
         if (e?.code !== "EEXIST") return undefined;
         try {
-          const st = statSync(lockPath);
-          if (Date.now() - st.mtimeMs > 10_000) {
+          const st = lstatSync(lockPath);
+          if (st.isSymbolicLink() || Date.now() - st.mtimeMs > 10_000) {
             unlinkSync(lockPath);
             continue;
           }

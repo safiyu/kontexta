@@ -18,7 +18,7 @@
     "chokidar": "^4.0.3",
     "dompurify": "^3.5.2",
     "jsdom": "^29.1.1",
-    "kontexta-reranker-model": "workspace:^",
+    "kontexta-reranker-model": "^1.0.0",
     "simple-git": "^4.3.0",
     "smol-toml": "^1.9.1",
     "turndown": "^7.2.5",

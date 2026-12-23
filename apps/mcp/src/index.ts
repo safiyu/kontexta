@@ -1841,13 +1841,11 @@ IDEMPOTENT: re-running with the same files copies nothing if the content is unch
         let abs: string;
         try {
           abs = assertPathInside(projectPath, rel);
-        } catch {
-          // assertPathInside also rejects symlinks; lstat the lexical join so
-          // the skip reason distinguishes "symlink" from a real containment
-          // failure (stat-only, so a traversal path here is harmless).
-          let st;
-          try { st = lstatSync(join(projectPath, rel)); } catch { st = null; }
-          skipped.push({ source_path: rel, reason: st?.isSymbolicLink() ? "symlink" : "outside_project" });
+        } catch (e: any) {
+          skipped.push({
+            source_path: rel,
+            reason: /symlink/i.test(String(e?.message ?? "")) ? "symlink" : "outside_project",
+          });
           continue;
         }
 

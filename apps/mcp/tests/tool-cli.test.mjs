@@ -435,6 +435,58 @@ test("tool-cli enforces binary-level deny_tools and allow_tools policies", () =>
     });
     assert.equal(badPolicyRes.status, 1);
     assert.match(badPolicyRes.stderr, /Invalid JSON in tool policy file/i);
+
+    // 5. KONTEXTA_POLICY_FILE intersects with dataDir/policy.json (cannot weaken deny_tools)
+    const emptyPolicyPath = join(dir, "empty-policy.json");
+    writeFileSync(emptyPolicyPath, JSON.stringify({}), "utf8");
+    const stillDenied = runTool(["call", "tags_list", "{}"], {
+      cwd: projDir,
+      dataDir,
+      env: { KONTEXTA_POLICY_FILE: emptyPolicyPath },
+    });
+    assert.equal(stillDenied.status, 1);
+    assert.match(stillDenied.stderr, /denied by policy/i);
+
+    // 6. explicit allow_tools: [] fails closed (deny all)
+    writeFileSync(
+      join(dataDir, "policy.json"),
+      JSON.stringify({ allow_tools: [] }),
+      "utf8",
+    );
+    const emptyAllowRes = runTool(["search", "anything"], {
+      cwd: projDir,
+      dataDir,
+    });
+    assert.equal(emptyAllowRes.status, 1);
+    assert.match(emptyAllowRes.stderr, /not allowed by policy/i);
+
+    // 7. bundle respects deny_tools: ["files_list"]
+    writeFileSync(
+      join(dataDir, "policy.json"),
+      JSON.stringify({ deny_tools: ["files_list"] }),
+      "utf8",
+    );
+    const bundleDenied = runTool(["bundle"], {
+      cwd: projDir,
+      dataDir,
+    });
+    assert.equal(bundleDenied.status, 1);
+    assert.match(bundleDenied.stderr, /denied by policy/i);
+
+    // 8. non-object JSON args rejected on call
+    const nullArgsRes = runTool(["call", "files_delete", "null"], {
+      cwd: projDir,
+      dataDir,
+    });
+    assert.equal(nullArgsRes.status, 1);
+    assert.match(nullArgsRes.stderr, /expected a JSON object/i);
+
+    const arrayArgsRes = runTool(["call", "files_delete", "[]"], {
+      cwd: projDir,
+      dataDir,
+    });
+    assert.equal(arrayArgsRes.status, 1);
+    assert.match(arrayArgsRes.stderr, /expected a JSON object/i);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

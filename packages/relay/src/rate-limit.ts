@@ -41,6 +41,7 @@ export class RateLimiter {
       this.buckets.delete(key);
       return [];
     }
+    this.buckets.delete(key);
     this.buckets.set(key, active);
     return active;
   }
@@ -107,6 +108,7 @@ export class RateLimiter {
       this.evictIfFull(currentNow);
     }
     active.push(currentNow);
+    this.buckets.delete(key);
     this.buckets.set(key, active);
     return {
       allowed: true,
@@ -120,8 +122,9 @@ export function extractClientIp(c: Context, trustProxy: boolean): string {
   if (trustProxy) {
     const xff = c.req.header("x-forwarded-for");
     if (xff) {
-      const first = xff.split(",")[0]?.trim();
-      if (first) return first;
+      const parts = xff.split(",").map((s) => s.trim()).filter(Boolean);
+      const last = parts[parts.length - 1];
+      if (last) return last;
     }
     const realIp = c.req.header("x-real-ip")?.trim();
     if (realIp) return realIp;

@@ -441,4 +441,30 @@ describe("rate limiting", () => {
     limiter.consume("e");
     expect(limiter.size).toBeLessThanOrEqual(3);
   });
+
+  it("uses rightmost X-Forwarded-For entry when trustProxy is true", async () => {
+    const trustedLimiter = new RateLimiter({ limit: 1, windowMs: 60_000 });
+    const trustedApp = new Hono();
+    trustedApp.route("/", createOpsRouter(db, { authFailureLimiter: trustedLimiter, trustProxy: true }));
+
+    expect(
+      (await trustedApp.request("/ops", { headers: { "x-forwarded-for": "9.9.9.1, 203.0.113.5" } })).status,
+    ).toBe(401);
+    expect(
+      (await trustedApp.request("/ops", { headers: { "x-forwarded-for": "9.9.9.2, 203.0.113.5" } })).status,
+    ).toBe(429);
+  });
+
+  it("refreshes LRU recency so active blocked keys are not evicted by idle-key churn", () => {
+    const now = 5_000_000;
+    const limiter = new RateLimiter({ limit: 1, windowMs: 60_000, maxKeys: 3, now: () => now });
+    expect(limiter.consume("attacker").allowed).toBe(true);
+    expect(limiter.consume("idle1").allowed).toBe(true);
+    expect(limiter.consume("idle2").allowed).toBe(true);
+    // Re-hit attacker (blocked) so it becomes most recently used
+    expect(limiter.consume("attacker").allowed).toBe(false);
+    // New key should evict idle1, not attacker
+    expect(limiter.consume("new1").allowed).toBe(true);
+    expect(limiter.check("attacker").allowed).toBe(false);
+  });
 });
