@@ -1,6 +1,6 @@
 import { checkAuth } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
-import archiver from "archiver";
+import { ZipArchive } from "archiver";
 import { Readable } from "node:stream";
 import { listFiles, readFile, getDatabase } from "kxta-core";
 import { ensureDbInitialized, DATA_DIR } from "@/lib/db-init";
@@ -178,7 +178,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "no files to export" }, { status: 404 });
   }
 
-  const archive = archiver("zip", { zlib: { level: 9 } });
+  const archive = new ZipArchive({ zlib: { level: 9 } });
   archive.on("error", (err) => {
     console.error("export/zip archiver error:", err);
     archive.destroy();

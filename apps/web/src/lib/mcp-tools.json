@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T13:31:09.638Z",
+  "generatedAt": "2026-12-23T13:40:09.680Z",
   "tools": [
     {
       "name": "admin_refresh_session_context",
@@ -17,6 +17,7 @@
       "name": "journal_write",
       "description": "Write one event to the current project's journal. `kind: 'append'` = timestamped entry in today's daily journal file in the Knowledge Base (creates the file if it doesn't exist; both calls on the same calendar day return the same file_id; returns `{file_id}`). `kind: 'note'` = free-form decision/abandonment/observation, stored as an `agent_note` event in Layer 1 (surfaces in distilled task entries; returns `{ok, recorded_at}`). `kind: 'intent'` = topic/intent pivot, use when the user redirects what you're working on so the distillation step splits task buckets correctly (returns `{ok, recorded_at}`). Required fields depend on `kind`: 'append'/'note' need `text`; 'intent' needs `summary`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "kind": {
@@ -29,30 +30,28 @@
             "description": "Event kind. Selects which body fields are required and how the event is stored."
           },
           "text": {
-            "type": "string",
-            "description": "Required for kind='append' or kind='note'. Body of the entry."
+            "description": "Required for kind='append' or kind='note'. Body of the entry.",
+            "type": "string"
           },
           "summary": {
-            "type": "string",
-            "description": "Required for kind='intent'. One-line summary of the new intent."
+            "description": "Required for kind='intent'. One-line summary of the new intent.",
+            "type": "string"
           },
           "tags": {
+            "description": "Optional for kind='note'. Tags for the note.",
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": "Optional for kind='note'. Tags for the note."
+            }
           },
           "project_id": {
-            "type": "number",
-            "description": "Optional for kind='append'. Project ID context."
+            "description": "Optional for kind='append'. Project ID context.",
+            "type": "number"
           }
         },
         "required": [
           "kind"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -62,9 +61,12 @@
       "name": "files_create",
       "description": "Create one or more markdown, mermaid, or HTML files in the knowledge base or project (up to 200 per call). Pass a single-element `files` array for the one-file case. This operation writes each file to disk and adds it to the local SQLite FTS5 index. Destination is 'knowledge' (global KB) or 'kontexta' (internal Kontexta schema file, project_id required). 'project' is REFUSED: nothing created through kxta is written into a project repo. If destination is 'knowledge', 'kind' is strictly required for md files, pick 'dictionary' (authoritative source-of-truth) or 'note' (informational snapshot); see the kind param for the rubric. No external auth required. Rate limits do not apply (local operation). Per-item failures are isolated to `errors[]`, the rest of the batch still commits; a single-item call still reports its failure the same way. Returns `{created_count, error_count, created, errors}`. If a destination directory does not exist, it will be created automatically. To modify an existing file, use 'files_update' instead. Pass format='mmd' on an item to create a Mermaid diagram file (.mmd), for destination='knowledge' it's auto-routed to the KB's `mermaid/` bucket (`kind` ignored, not required); Pass format='html' for an HTML report, `destination` MUST be 'knowledge' (html reports are auto-routed to the KB's `html/` bucket; `kind` is ignored and not required for html). Format defaults to 'md'.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "files": {
+            "minItems": 1,
+            "maxItems": 200,
             "type": "array",
             "items": {
               "type": "object",
@@ -87,55 +89,50 @@
                   "description": "Destination type"
                 },
                 "project_id": {
-                  "type": "number",
-                  "description": "Project ID (required for project/kontexta destinations)"
+                  "description": "Project ID (required for project/kontexta destinations)",
+                  "type": "number"
                 },
                 "folder": {
-                  "type": "string",
-                  "description": "Optional folder path"
+                  "description": "Optional folder path",
+                  "type": "string"
                 },
                 "tags": {
+                  "description": "Optional array of tags",
                   "type": "array",
                   "items": {
                     "type": "string"
-                  },
-                  "description": "Optional array of tags"
+                  }
                 },
                 "format": {
+                  "description": "File extension to write. Defaults to 'md'. Use 'html' for HTML reports.",
                   "type": "string",
                   "enum": [
                     "md",
                     "mmd",
                     "html"
-                  ],
-                  "description": "File extension to write. Defaults to 'md'. Use 'html' for HTML reports."
+                  ]
                 },
                 "kind": {
+                  "description": "REQUIRED for destination='knowledge'. 'dictionary' = source of truth (mappings, glossaries, runbooks, PR templates). 'note' = snapshot (meeting notes, sprint reviews, PR findings, post-mortems). Test: if this file disagreed with the code, who wins? File wins → dictionary; file loses → note. Ignored for destination='project' or 'kontexta'.",
                   "type": "string",
                   "enum": [
                     "dictionary",
                     "note"
-                  ],
-                  "description": "REQUIRED for destination='knowledge'. 'dictionary' = source of truth (mappings, glossaries, runbooks, PR templates). 'note' = snapshot (meeting notes, sprint reviews, PR findings, post-mortems). Test: if this file disagreed with the code, who wins? File wins → dictionary; file loses → note. Ignored for destination='project' or 'kontexta'."
+                  ]
                 }
               },
               "required": [
                 "title",
                 "content",
                 "destination"
-              ],
-              "additionalProperties": false
+              ]
             },
-            "minItems": 1,
-            "maxItems": 200,
             "description": "Files to create. Single-element array = one-file case. Max 200 per call."
           }
         },
         "required": [
           "files"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -145,6 +142,7 @@
       "name": "resources_add_report",
       "description": "Write an image or other binary resource into the shared reports/resources/ folder. Returns { filename, size, src, url }: embed the report's <img>/<a> tags with `src` exactly as given (e.g. `<img src=\"resources/chart.png\">`); it is the only form that resolves correctly both in the dashboard viewer and in PDF/PNG export. Do not use `url` inside report HTML: it only works in the dashboard. Bytes are passed base64-encoded.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "filename": {
@@ -159,9 +157,7 @@
         "required": [
           "filename",
           "bytes_base64"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -183,6 +179,7 @@
       "name": "resources_delete_report",
       "description": "Delete a file from reports/resources/. No-op if it doesn't exist.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "filename": {
@@ -192,9 +189,7 @@
         },
         "required": [
           "filename"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -204,6 +199,7 @@
       "name": "resources_export_report",
       "description": "Export an existing HTML report as PDF or PNG. Returns { url } for the web-served download (requires an authenticated dashboard request) by default. Set inline_bytes=true to render in-process and get { bytes_base64 } instead: only available when running via the full `kontexta` CLI, not the standalone kontexta-mcp package; falls back to { url } with a note if unavailable.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "id": {
@@ -211,25 +207,23 @@
             "description": "File ID of the HTML report to export."
           },
           "format": {
+            "default": "pdf",
+            "description": "Output format: 'pdf' or 'png'.",
             "type": "string",
             "enum": [
               "pdf",
               "png"
-            ],
-            "default": "pdf",
-            "description": "Output format: 'pdf' or 'png'."
+            ]
           },
           "inline_bytes": {
-            "type": "boolean",
             "default": false,
-            "description": "If true, render in-process and return raw bytes (base64). Only available in the full kontexta CLI bundle; falls back to {url} otherwise."
+            "description": "If true, render in-process and return raw bytes (base64). Only available in the full kontexta CLI bundle; falls back to {url} otherwise.",
+            "type": "boolean"
           }
         },
         "required": [
           "id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -239,54 +233,55 @@
       "name": "files_read",
       "description": "Read one or more files, in full or in part. Modes: single-by-id (`id`), single-by-path (`path`, absolute on-disk path, must be exactly as indexed), batch-by-id (`ids`, up to 200), partial-by-heading (`id`+`section`), partial-by-line-range (`id`+`lines`). Exactly one of `id`/`path`/`ids` is required. `section` and `lines` are mutually exclusive and only valid with `id` (not `ids` or `path`). Read-only; no side effects, auth, or rate limits. Response shape: a single file object (with `content`, tags, est_tokens) for `id`/`path`; a partial-content object for `section`/`lines`; `{files, total_est_tokens, error_count, errors}` for `ids` (per-ID failures isolated, batch never partial-throws). Prefer `files_describe` to inspect without paying body tokens.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "id": {
+            "description": "Single file by ID.",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "description": "Single file by ID."
+            "maximum": 9007199254740991
           },
           "path": {
-            "type": "string",
-            "description": "Single file by absolute on-disk path (must match exactly what Kontexta indexed)."
+            "description": "Single file by absolute on-disk path (must match exactly what Kontexta indexed).",
+            "type": "string"
           },
           "ids": {
+            "description": "Batch mode: multiple file IDs (max 200 per call); returns an array plus aggregate token cost.",
+            "minItems": 1,
+            "maxItems": 200,
             "type": "array",
             "items": {
               "type": "number"
-            },
-            "minItems": 1,
-            "maxItems": 200,
-            "description": "Batch mode: multiple file IDs (max 200 per call); returns an array plus aggregate token cost."
+            }
           },
           "section": {
-            "type": "string",
-            "description": "Partial read: return only this heading's body (case-insensitive exact-string after trim). Requires `id`; mutually exclusive with `lines`."
+            "description": "Partial read: return only this heading's body (case-insensitive exact-string after trim). Requires `id`; mutually exclusive with `lines`.",
+            "type": "string"
           },
           "lines": {
+            "description": "Partial read: 1-indexed inclusive line range. Requires `id`; mutually exclusive with `section`.",
             "type": "object",
             "properties": {
               "from": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
                 "description": "First line (1-indexed, inclusive)"
               },
               "to": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
                 "description": "Last line (1-indexed, inclusive)"
               }
             },
             "required": [
               "from",
               "to"
-            ],
-            "additionalProperties": false,
-            "description": "Partial read: 1-indexed inclusive line range. Requires `id`; mutually exclusive with `section`."
+            ]
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -296,6 +291,7 @@
       "name": "files_describe",
       "description": "Return everything ABOUT a file without pulling its content (no token cost from the body). Tags, size, est_tokens, history depth, related-file ids, backlinks, project, folder, last edited. Operates locally with no auth or rate limits. Use this when you'd otherwise chain files_read + tags_list + files_get_history + files_find_related just to decide whether to actually read the file. Parameters: 'id' must be a valid integer file ID.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "id": {
@@ -305,9 +301,7 @@
         },
         "required": [
           "id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -317,6 +311,7 @@
       "name": "files_regex_search",
       "description": "Match a JS regex against file bodies. Default mode scans every file in scope (project, KB, or all) and returns per-file hits with line numbers: slower than FTS `files_search` because it reads each file's content; use only when FTS misses substrings, URLs, or code identifiers. Pass `file_id` to instead scan just that one file (catches what FTS misses within a single known file); response shape changes to `{file_id, path, pattern, match_count, truncated, matches}`. Read-only; no side effects, auth, or rate limits. Multi-file mode capped at 500 files / 10 hits per file by default (`files_truncated` reports the cap); single-file mode capped at 100 hits by default, max 500. `project_id`/`kind` are ignored when `file_id` is set. Invalid regex throws.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "pattern": {
@@ -324,54 +319,52 @@
             "description": "JavaScript RegExp source"
           },
           "file_id": {
-            "type": "number",
-            "description": "Scan only this file instead of every file in scope. When set, `project_id`/`kind`/`max_files`/`max_matches_per_file` are ignored in favor of `max_matches`."
+            "description": "Scan only this file instead of every file in scope. When set, `project_id`/`kind`/`max_files`/`max_matches_per_file` are ignored in favor of `max_matches`.",
+            "type": "number"
           },
           "project_id": {
+            "description": "Scope to one project, null for KB-only, omit for everything. Ignored when `file_id` is set.",
             "type": [
               "number",
               "null"
-            ],
-            "description": "Scope to one project, null for KB-only, omit for everything. Ignored when `file_id` is set."
+            ]
           },
           "case_insensitive": {
-            "type": "boolean",
-            "description": "If true, match pattern case-insensitively (RegExp 'i' flag). Default false."
+            "description": "If true, match pattern case-insensitively (RegExp 'i' flag). Default false.",
+            "type": "boolean"
           },
           "max_files": {
+            "description": "Cap on files scanned (default 500). Ignored when `file_id` is set.",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "maximum": 2000,
-            "description": "Cap on files scanned (default 500). Ignored when `file_id` is set."
+            "maximum": 2000
           },
           "max_matches_per_file": {
+            "description": "Per-file hit cap in multi-file mode (default 10). Ignored when `file_id` is set.",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "maximum": 100,
-            "description": "Per-file hit cap in multi-file mode (default 10). Ignored when `file_id` is set."
+            "maximum": 100
           },
           "max_matches": {
+            "description": "Cap on returned hits in single-file mode (default 100). Only used when `file_id` is set.",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "maximum": 500,
-            "description": "Cap on returned hits in single-file mode (default 100). Only used when `file_id` is set."
+            "maximum": 500
           },
           "kind": {
+            "description": "Filter by content class before scanning. Ignored when `file_id` is set.",
             "type": "string",
             "enum": [
               "dictionary",
               "note",
               "journal",
               "project"
-            ],
-            "description": "Filter by content class before scanning. Ignored when `file_id` is set."
+            ]
           }
         },
         "required": [
           "pattern"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -381,6 +374,7 @@
       "name": "files_update",
       "description": "Rewrite a KB file (project-repo files are refused: kxta never writes into a repo). Default = full-body replacement: `content` becomes the entire file, triggering disk write + FTS5 re-index. Pass `section` to instead rewrite ONLY that heading's body (case-insensitive exact-string after trim; the heading line itself is preserved, siblings untouched), saves context budget vs resending the whole file. Throws if `section` is set but the heading doesn't exist (this mode will NOT create a new section, append the section text via a full-body update first). Operates locally with no external auth or rate limits. Returns the updated file metadata including new estimated token counts.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "id": {
@@ -392,16 +386,14 @@
             "description": "New content. With `section` set, this replaces just that heading's body; otherwise it becomes the entire file body."
           },
           "section": {
-            "type": "string",
-            "description": "Case-insensitive exact-string heading. When set, only this heading's body is rewritten instead of the whole file."
+            "description": "Case-insensitive exact-string heading. When set, only this heading's body is rewritten instead of the whole file.",
+            "type": "string"
           }
         },
         "required": [
           "id",
           "content"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -411,23 +403,22 @@
       "name": "files_delete",
       "description": "DESTRUCTIVE. Permanently delete one or more files by ID (up to 500 per call). Pass a single-element `ids` array for the one-file case. KB files are unlinked from disk AND removed from the FTS5 index; project reference files only have their index entry removed (the file on disk is left alone so the watcher does not fight your editor). Not idempotent: deleting an unknown ID surfaces as a per-item error. No external auth or rate limits. Per-ID failures are isolated to `errors[]` and the rest of the batch still commits: partial success is the norm, always inspect `error_count`. Returns `{deleted_count, error_count, deleted, errors}`. Use only when the file is truly obsolete; to deprioritise without losing data, untag (`tags_remove`) or unfavorite (`tags_set_favorite`) instead. To preview the set before deleting, run `files_list` with the same filter and confirm the IDs.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "ids": {
+            "minItems": 1,
+            "maxItems": 500,
             "type": "array",
             "items": {
               "type": "number"
             },
-            "minItems": 1,
-            "maxItems": 500,
             "description": "File IDs to delete. Single-element array = one-file case. Max 500 per call."
           }
         },
         "required": [
           "ids"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -437,52 +428,51 @@
       "name": "files_list",
       "description": "List file metadata with optional filters (project_id, tag, favorite, folder, untagged, kind) and pagination. Read-only; no side effects, auth, or rate limits. Each row is annotated with tags, est_tokens, size_bytes, and content_class; the response includes `total_est_tokens` so you can budget before reading bodies. `project_id: null` returns ONLY Knowledge Base files; omit the field to span everything; `kind` narrows to one content class. Use to browse known structure; for keyword/content lookup use `files_search`; for a denser whole-vault dump use `projects_map`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project_id": {
+            "description": "Filter by project ID. Pass null to list ONLY Knowledge Base files (project_id IS NULL).",
             "type": [
               "number",
               "null"
-            ],
-            "description": "Filter by project ID. Pass null to list ONLY Knowledge Base files (project_id IS NULL)."
+            ]
           },
           "tag": {
-            "type": "string",
-            "description": "Filter by tag name"
+            "description": "Filter by tag name",
+            "type": "string"
           },
           "favorite": {
-            "type": "boolean",
-            "description": "Filter by favorite status"
+            "description": "Filter by favorite status",
+            "type": "boolean"
           },
           "folder": {
-            "type": "string",
-            "description": "Filter by folder path"
+            "description": "Filter by folder path",
+            "type": "string"
           },
           "untagged": {
-            "type": "boolean",
-            "description": "If true, return only files that have no tags. Useful for bulk-tagging workflows."
+            "description": "If true, return only files that have no tags. Useful for bulk-tagging workflows.",
+            "type": "boolean"
           },
           "limit": {
-            "type": "number",
-            "description": "Maximum number of results"
+            "description": "Maximum number of results",
+            "type": "number"
           },
           "offset": {
-            "type": "number",
-            "description": "Offset for pagination"
+            "description": "Offset for pagination",
+            "type": "number"
           },
           "kind": {
+            "description": "Filter by content class. dictionary = authoritative KB, note = informational KB, journal = time-log, project = project file.",
             "type": "string",
             "enum": [
               "dictionary",
               "note",
               "journal",
               "project"
-            ],
-            "description": "Filter by content class. dictionary = authoritative KB, note = informational KB, journal = time-log, project = project file."
+            ]
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -492,6 +482,7 @@
       "name": "files_search",
       "description": "Full-text (SQLite FTS5) keyword search across files. Default mode returns ranked matches with inline match_excerpt and title_highlight (no follow-up `files_read` needed for snippets) plus tags, est_tokens, size_bytes, content_class, and aggregate `total_est_tokens`. Pass `include_bodies: true` to instead get a single prompt-ready bundle: matched bodies concatenated into XML `<document>` blocks or markdown headers + fences (see `format`/`max_tokens`), capped at the token budget, files are added in rank order until the next would exceed it, the rest going to `meta.skipped[]`. Use `include_bodies` instead of `files_search` + N×`files_read` when you need several related files as one context blob. Read-only; no side effects, auth, or rate limits. Ordering: dictionary hits sort above everything else for the same query (dictionary-wins on conflict), then BM25 rank. FTS is tokenised: it WILL miss URLs, hyphenated terms, and partial substrings, fall back to `files_regex_search` for those. `project_id: null` searches only the KB; omit the field to span everything; `tags[]` requires ALL listed tags to match; `kind` narrows to one content class.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "query": {
@@ -499,72 +490,71 @@
             "description": "Search query"
           },
           "project_id": {
+            "description": "Filter by project ID. Pass null to search ONLY Knowledge Base files.",
             "type": [
               "number",
               "null"
-            ],
-            "description": "Filter by project ID. Pass null to search ONLY Knowledge Base files."
+            ]
           },
           "tags": {
+            "description": "Filter by tags (all must match)",
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": "Filter by tags (all must match)"
+            }
           },
           "favorite": {
-            "type": "boolean",
-            "description": "Filter by favorite status"
+            "description": "Filter by favorite status",
+            "type": "boolean"
           },
           "kind": {
+            "description": "Filter by content class. dictionary = authoritative KB (system IDs, mappings, glossaries), note = informational KB, journal = time-log, project = project file. Omit to see all classes with dictionary-first ordering.",
             "type": "string",
             "enum": [
               "dictionary",
               "note",
               "journal",
               "project"
-            ],
-            "description": "Filter by content class. dictionary = authoritative KB (system IDs, mappings, glossaries), note = informational KB, journal = time-log, project = project file. Omit to see all classes with dictionary-first ordering."
+            ]
           },
           "include_bodies": {
-            "type": "boolean",
-            "description": "If true, return a single prompt-ready bundle of matched bodies instead of a match list. Response shape changes to `{bundle, meta: {included, skipped, ...}}`. Default false."
+            "description": "If true, return a single prompt-ready bundle of matched bodies instead of a match list. Response shape changes to `{bundle, meta: {included, skipped, ...}}`. Default false.",
+            "type": "boolean"
           },
           "format": {
+            "description": "Bundle format when `include_bodies` is true. xml = Anthropic-recommended <document> tags (default); markdown = ## headers + fenced blocks. Ignored otherwise.",
             "type": "string",
             "enum": [
               "xml",
               "markdown"
-            ],
-            "description": "Bundle format when `include_bodies` is true. xml = Anthropic-recommended <document> tags (default); markdown = ## headers + fenced blocks. Ignored otherwise."
+            ]
           },
           "max_tokens": {
+            "description": "Token budget when `include_bodies` is true (default 12000). Files added in rank order until the next would exceed; remainder go to `meta.skipped[]`. Ignored otherwise.",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "description": "Token budget when `include_bodies` is true (default 12000). Files added in rank order until the next would exceed; remainder go to `meta.skipped[]`. Ignored otherwise."
+            "maximum": 9007199254740991
           },
           "rerank": {
-            "type": "boolean",
-            "description": "When true, rerank search matches using local cross-encoder neural model and soft content-class arbitration. Defaults to kontexta.json search.rerank.enabled (or true if model available)."
+            "description": "When true, rerank search matches using local cross-encoder neural model and soft content-class arbitration. Defaults to kontexta.json search.rerank.enabled (or true if model available).",
+            "type": "boolean"
           },
           "check_sufficiency": {
-            "type": "boolean",
-            "description": "When include_bodies is true, evaluate retrieval sufficiency with non-autoregressive decision model. Default true."
+            "description": "When include_bodies is true, evaluate retrieval sufficiency with non-autoregressive decision model. Default true.",
+            "type": "boolean"
           },
           "hybrid": {
-            "type": "boolean",
-            "description": "When true (default), combine FTS5 BM25 with local semantic vector search via RRF (falls back cleanly to BM25 if embeddings are unavailable)."
+            "description": "When true (default), combine FTS5 BM25 with local semantic vector search via RRF (falls back cleanly to BM25 if embeddings are unavailable).",
+            "type": "boolean"
           },
           "chunk_level": {
-            "type": "boolean",
-            "description": "When include_bodies is true, pack only the most relevant heading-aware sections instead of full files to save tokens. Default false."
+            "description": "When include_bodies is true, pack only the most relevant heading-aware sections instead of full files to save tokens. Default false.",
+            "type": "boolean"
           }
         },
         "required": [
           "query"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -574,6 +564,7 @@
       "name": "tags_add",
       "description": "Append tags to ONE file. Additive: existing tags are preserved; re-adding an existing tag is a no-op (idempotent per tag). New tag names auto-create rows in the global `tags` table. Persists to local SQLite. No external auth or rate limits. Returns `{success: true}`; throws if file_id is unknown. Use to label a single file. To tag every file matching a query in one call use `tags_search`; to remove tags use `tags_remove`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
@@ -591,9 +582,7 @@
         "required": [
           "file_id",
           "tags"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -603,6 +592,7 @@
       "name": "tags_remove",
       "description": "Detach one or more tag IDs from ONE file. Destructive on the link only: does NOT delete the file or the global tag definition (orphan tags survive in `tags_list`). Idempotent: removing an already-absent tag is a no-op. No external auth or rate limits. Returns `{success: true}`. Note: takes tag IDs (integers), not names, fetch them via `tags_list`. To remove ALL tags from many files via a query, see `tags_search` (additive only), there is no bulk-untag-by-query tool.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
@@ -620,9 +610,7 @@
         "required": [
           "file_id",
           "tag_ids"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -632,6 +620,7 @@
       "name": "tags_set_favorite",
       "description": "Set or clear the favorite flag on one file (idempotent: re-setting the same value is a no-op; not a toggle, you pass the desired state). Persists to local SQLite. No external auth or rate limits. Returns `{success: true}`. Use to curate quick-access pins; `files_list` / `files_search` accept `favorite: true` to filter to the pinned set.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
@@ -646,9 +635,7 @@
         "required": [
           "file_id",
           "favorite"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -682,6 +669,7 @@
       "name": "projects_register",
       "description": "Register a new project and link it to the Kontexta knowledge system.\n\nSIDE EFFECTS: Writes project metadata to disk (persisted in the Kontexta data directory). Scans the project root recursively to discover and index all markdown files into the local database. Registers any kontexta.json-declared Hands tools found in the project root. This operation is idempotent, re-registering an existing project updates its metadata without data loss.\n\nAUTH / RATE LIMITS: None. Operates entirely on the local file system.\n\nPARAMETERS:\n- name: Human-readable project name.\n- path: Absolute path to the project root. Required. DO NOT guess or assume the path based on the active editor workspace unless the user explicitly asks to register the \"current\" or \"open\" project. If the user provides a project name but no path, ask them for the absolute path before calling this tool. Fails with a descriptive error if the path does not exist or is inaccessible.\n- description: Optional free-text description stored with the project metadata.\n\nRETURNS: A JSON object containing:\n- project: { id, name, path, description, created_at }\n- discovered_files_count: number of markdown files indexed\n- discovered_files: array of { path, est_tokens, size_bytes } for each file\n- total_est_tokens: estimated total token cost of all discovered files\n- hands: { found, tools_registered, tools_disabled, warnings }\n- warnings: array of non-fatal issues (e.g. scan failures, token budget exceeded)\n\nERROR CONDITIONS: Returns isError=true if path is missing or unresolvable. Scan failures are non-fatal and reported in warnings rather than as errors.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "name": {
@@ -693,16 +681,14 @@
             "description": "Absolute path to the project root. Required. DO NOT guess from the active workspace unless asked. Ask the user if unsure."
           },
           "description": {
-            "type": "string",
-            "description": "Optional project description"
+            "description": "Optional project description",
+            "type": "string"
           }
         },
         "required": [
           "name",
           "path"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -712,6 +698,7 @@
       "name": "admin_onboard_agent",
       "description": "Write or update the kontexta workflow rules block in a project's agent context file(s). Idempotent: uses fenced markers + version to skip no-op writes.\n\nMANDATORY: This tool modifies project configuration files. You MUST seek explicit user consent before calling this tool. Set 'confirm: true' only after the user has agreed.\n\nPARAMETERS:\n- project_id: number, required.\n- confirm: boolean, required. Must be true to proceed.\n- files: string[], optional. Paths relative to project root. For update mode, defaults to recommendation.target_files. Ignored when files is empty AND target_agent is provided (create mode).\n- target_agent: enum claude-code | claude-desktop | codex | gemini | antigravity | cursor | windsurf | kiro | opencode | continue | aider | cline | copilot | vscode | zed | kilo-code | roo-code | generic. Required when files is empty AND no context file currently exists. Picks the canonical filename and the starter scaffold ('generic', 'codex', 'windsurf', 'opencode', 'zed', and 'kilo-code' scaffold AGENTS.md).\n\n- hooks: boolean, optional. With target_agent set, also enables that agent and installs its conversation-capture hooks (npx/source installs) or returns the host docker command (Docker). Ask the user before setting it.\n\nRETURNS: { written: [{ path, action: created|updated|skipped, version }], skipped: [{ path, reason }], hooks_install?: { agent, mode, enabled, outcome?, docker_command?, note?, error? }, hooks?: { install_mode, alerts, prompt } }",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project_id": {
@@ -723,13 +710,14 @@
             "description": "MANDATORY: Set to true only after obtaining explicit user consent to modify context files."
           },
           "files": {
+            "description": "Project-relative paths to update; defaults to detected context files",
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": "Project-relative paths to update; defaults to detected context files"
+            }
           },
           "target_agent": {
+            "description": "Required when files is empty AND no context file exists. Picks the canonical filename + scaffold.",
             "type": "string",
             "enum": [
               "claude-code",
@@ -750,20 +738,17 @@
               "kilo-code",
               "roo-code",
               "generic"
-            ],
-            "description": "Required when files is empty AND no context file exists. Picks the canonical filename + scaffold."
+            ]
           },
           "hooks": {
-            "type": "boolean",
-            "description": "With target_agent, also enable that agent and install its conversation-capture hooks (npx/source) or return the host docker command. Ask the user first."
+            "description": "With target_agent, also enable that agent and install its conversation-capture hooks (npx/source) or return the host docker command. Ask the user first.",
+            "type": "boolean"
           }
         },
         "required": [
           "project_id",
           "confirm"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -773,6 +758,7 @@
       "name": "admin_transfer_agent_context",
       "description": "COPY existing agent context files (CLAUDE.md, AGENTS.md, .cursor/rules/*.mdc, etc.) from a project's repo into Kontexta's per-project knowledge base so they're indexed by FTS5 and can be git-synced through Kontexta's own backup engine.\n\nThis tool ONLY COPIES. It never deletes or modifies the originals in your repo. After a successful transfer, the response includes the list of source paths so the user can manually remove them if desired. No tool argument, no flag, and no code path in this tool ever calls a destructive filesystem operation against `project.path`.\n\nMANDATORY: This tool writes new files into Kontexta's data dir. You MUST seek explicit user consent before calling. Set 'confirm: true' only after the user has agreed.\n\nPARAMETERS:\n- project_id: number, required. Project ID returned from register_project.\n- confirm: boolean, required. Must be true.\n- files: string[], optional. Project-relative paths to transfer. Omit or pass [] to transfer all detected agent context files (uses the same detection list as register_project / onboard_agent).\n\nRETURNS: { transferred: [{ source_path, kb_id, kb_path, est_tokens }], skipped: [{ source_path, reason }], next_action }\nSkip reasons: \"missing\" | \"symlink\" | \"outside_project\" | \"already_transferred_same_content\" | \"read_error\" | \"write_error\".\n\nIDEMPOTENT: re-running with the same files copies nothing if the content is unchanged, duplicate transfers are detected via SHA-256 hash comparison against existing project KB rows.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project_id": {
@@ -784,19 +770,17 @@
             "description": "MANDATORY: Set to true only after obtaining explicit user consent."
           },
           "files": {
+            "description": "Project-relative paths to transfer. Omit to transfer all detected context files.",
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": "Project-relative paths to transfer. Omit to transfer all detected context files."
+            }
           }
         },
         "required": [
           "project_id",
           "confirm"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -806,6 +790,7 @@
       "name": "resources_clip_url",
       "description": "SIDE-EFFECTFUL: fetches an EXTERNAL URL and writes a NEW KB file. Downloads the page, extracts the main article via Readability, converts to markdown, and saves it under `knowledge/urlclips/`. Auto-classified as content_class='dictionary' (clipped external references are treated as authoritative reference material). NOT idempotent / no de-dup: re-clipping the same URL creates a second file. AUTH: anonymous by default; pass `headers` (e.g. `{Cookie: 'session=...'}` or `{Authorization: 'Bearer ...'}`) to clip behind logins. Kontexta does not rate-limit but the upstream may throttle. On auth-required pages returns isError with `code: AUTH_REQUIRED`, optional `login_url`, and a hint to retry with `headers`. Returns `{file_id, path, title, source}`. Use to ingest external docs into the KB.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "url": {
@@ -814,22 +799,23 @@
             "description": "The URL to clip"
           },
           "title": {
-            "type": "string",
-            "description": "Optional title override (defaults to the page's <title>)"
+            "description": "Optional title override (defaults to the page's <title>)",
+            "type": "string"
           },
           "headers": {
+            "description": "Optional HTTP headers to forward with the fetch (e.g. {\"Cookie\": \"session=...\"} or {\"Authorization\": \"Bearer ...\"}). Use to clip pages behind auth walls after AUTH_REQUIRED.",
             "type": "object",
-            "additionalProperties": {
+            "propertyNames": {
               "type": "string"
             },
-            "description": "Optional HTTP headers to forward with the fetch (e.g. {\"Cookie\": \"session=...\"} or {\"Authorization\": \"Bearer ...\"}). Use to clip pages behind auth walls after AUTH_REQUIRED."
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
         "required": [
           "url"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -839,6 +825,7 @@
       "name": "files_get_history",
       "description": "Return the git commit history for one file (newest first), each entry with hash, message, date, and author. Reads the file's owning repo: the project's git repo for project files, the KB backup repo for KB files. Read-only; no side effects, auth, or rate limits. Returns `{file_id, path, history}`; an empty array means the file has not been committed yet. Use to understand a file's evolution before editing or restoring. Pair with `files_get_diff` to see exact line changes; use `files_restore` to roll back.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
@@ -848,9 +835,7 @@
         },
         "required": [
           "file_id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -860,6 +845,7 @@
       "name": "files_get_diff",
       "description": "Return the unified diff of one file between two commit hashes (typically obtained from `files_get_history` for the same file). Read-only; no side effects, auth, or rate limits. Order matters: `commit_a` is treated as the earlier side; reversing the args inverts the diff. Throws if either hash is unknown to the file's repo. Use after `files_get_history` to see WHAT changed, not just THAT it changed.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
@@ -879,9 +865,7 @@
           "file_id",
           "commit_a",
           "commit_b"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -891,6 +875,7 @@
       "name": "files_restore",
       "description": "DESTRUCTIVE. Overwrite a file's current on-disk content with the version recorded at a specific git commit, then re-index FTS. The hash MUST come from `files_get_history` for THIS file (foreign hashes throw). The current uncommitted content is lost unless it was already committed elsewhere. The file watcher may also pick up the change before this returns. No external auth or rate limits. Returns `{file_id, path, hash, success, message}`. Use only to undo accidental edits or recover a known-good version.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
@@ -905,9 +890,7 @@
         "required": [
           "file_id",
           "hash"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -917,6 +900,7 @@
       "name": "files_read_outline",
       "description": "Return a flat list of markdown headings for one file (level, text, line, byteStart, byteEnd). Read-only; no side effects, auth, or rate limits. Use as a cheap probe before `files_read({ id, section })` or `files_update({ file_id, section, content })` so you don't spend tokens on the full body just to learn what sections exist. Empty outline means the file has no markdown headings (it may still have content: fall back to `files_read` in full or `files_read({ id, lines })`).",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
@@ -926,9 +910,7 @@
         },
         "required": [
           "file_id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -938,18 +920,17 @@
       "name": "folders_list",
       "description": "List folder paths under a project root (or the Knowledge Base when `project_id` is null/omitted). Returns `{folders: string[], base_path}` where `folders` are RELATIVE to `base_path`. Read-only; no side effects, auth, or rate limits. Throws if `project_id` references an unknown project. Use to discover where to drop a new file via `files_create`'s `folder` argument or to navigate vault structure; to actually create one use `folders_create`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project_id": {
+            "description": "Project ID. Pass null or omit to list KB folders.",
             "type": [
               "number",
               "null"
-            ],
-            "description": "Project ID. Pass null or omit to list KB folders."
+            ]
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -959,14 +940,15 @@
       "name": "folders_create",
       "description": "Create a folder in the KB (a `project_id` is refused: kxta never writes into a project repo). Idempotent, creating an existing folder succeeds. Nested paths like `notes/inbox` create intermediates. REJECTS: empty names, null bytes, leading path separators, and any segment equal to `..` (the call returns isError, no folder is touched). Side effect: a directory is mkdir'd on disk; no DB rows are written until a file lands inside. No external auth or rate limits. Returns `{path, base_path}`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project_id": {
+            "description": "Project ID. Pass null or omit to create the folder under the KB.",
             "type": [
               "number",
               "null"
-            ],
-            "description": "Project ID. Pass null or omit to create the folder under the KB."
+            ]
           },
           "name": {
             "type": "string",
@@ -975,9 +957,7 @@
         },
         "required": [
           "name"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -987,14 +967,15 @@
       "name": "folders_delete",
       "description": "DESTRUCTIVE: recursively delete a folder under the KB AND every file inside it (disk + FTS rows). REFUSES (returns isError) when `project_id` is supplied: deleting inside a registered project would race the file watcher and re-ingest the contents, remove project content via your editor instead. Same name validation as `folders_create`. Not recoverable from Kontexta after the call (only the git backup, if configured, retains it). No external auth or rate limits. Returns `{success: true}`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project_id": {
+            "description": "Project ID. Pass null or omit to delete from the KB. Project IDs are rejected.",
             "type": [
               "number",
               "null"
-            ],
-            "description": "Project ID. Pass null or omit to delete from the KB. Project IDs are rejected."
+            ]
           },
           "name": {
             "type": "string",
@@ -1003,9 +984,7 @@
         },
         "required": [
           "name"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1015,6 +994,7 @@
       "name": "files_move",
       "description": "Move/rename a KB file (project-repo files are refused). Destination 'new_path' must be absolute and resolve INSIDE the file's owning project or global knowledge directory. Cross-project moves are rejected. Alternative: pass `kind='dictionary'|'note'` (with no `new_path`) to move a KB file into the mirrored path in the other class tree, subfolder path is preserved. Operates locally with no auth or limits.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
@@ -1022,23 +1002,21 @@
             "description": "File ID"
           },
           "new_path": {
-            "type": "string",
-            "description": "Absolute destination path"
+            "description": "Absolute destination path",
+            "type": "string"
           },
           "kind": {
+            "description": "Move the file to the mirrored path in the other class tree. Subfolder path is preserved: knowledge/dictionary/slt/ids.md ↔ knowledge/notes/slt/ids.md. Ignored if `new_path` is also provided.",
             "type": "string",
             "enum": [
               "dictionary",
               "note"
-            ],
-            "description": "Move the file to the mirrored path in the other class tree. Subfolder path is preserved: knowledge/dictionary/slt/ids.md ↔ knowledge/notes/slt/ids.md. Ignored if `new_path` is also provided."
+            ]
           }
         },
         "required": [
           "file_id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1048,6 +1026,7 @@
       "name": "files_find_related",
       "description": "Find other files sharing tags with the given file, ranked by `shared_tag_count` descending. Read-only; no side effects, auth, or rate limits. Returns annotated file rows with `shared_tag_count` and `shared_tags`. Empty result means the file has no tags or no other file shares them: try `files_search`/`files_regex_search` for content-based discovery, or `tags_suggest` to bootstrap labels first. `kind` narrows to one content class. Default limit 10.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
@@ -1055,25 +1034,23 @@
             "description": "ID of the file to find relations for"
           },
           "limit": {
-            "type": "number",
-            "description": "Maximum number of related files to return (default 10)"
+            "description": "Maximum number of related files to return (default 10)",
+            "type": "number"
           },
           "kind": {
+            "description": "Filter related results to a single content class.",
             "type": "string",
             "enum": [
               "dictionary",
               "note",
               "journal",
               "project"
-            ],
-            "description": "Filter related results to a single content class."
+            ]
           }
         },
         "required": [
           "file_id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1083,6 +1060,7 @@
       "name": "tags_search",
       "description": "Bulk-tag: run an FTS `search` and append `add_tags` to every matching file in one call. Side effect: each match gets `addTags` applied (additive, idempotent per tag); the matched files themselves are NOT modified beyond their tag links. Per-file failures isolated to `errors[]`. No external auth or rate limits. There is NO dry-run flag, so ALWAYS run `files_search` with the same query first to verify the match set before tagging. The `tags[]` filter requires existing tags to ALL match (it scopes the search; it does not control which tags get added). Returns `{matched_count, tagged_count, tags_applied, tagged_ids, errors}`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "query": {
@@ -1090,38 +1068,36 @@
             "description": "Full-text search query"
           },
           "add_tags": {
+            "minItems": 1,
             "type": "array",
             "items": {
               "type": "string"
             },
-            "minItems": 1,
             "description": "Tags to add to every matching file"
           },
           "project_id": {
+            "description": "Scope search to a specific project. Pass null for KB-only results.",
             "type": [
               "number",
               "null"
-            ],
-            "description": "Scope search to a specific project. Pass null for KB-only results."
+            ]
           },
           "tags": {
+            "description": "Filter, only matches that already carry ALL of these tags",
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": "Filter, only matches that already carry ALL of these tags"
+            }
           },
           "favorite": {
-            "type": "boolean",
-            "description": "If true, restrict to favorited files only."
+            "description": "If true, restrict to favorited files only.",
+            "type": "boolean"
           }
         },
         "required": [
           "query",
           "add_tags"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1131,6 +1107,7 @@
       "name": "admin_overview",
       "description": "Vault-state snapshot. `mode: 'stats'` = aggregate counts for a scope: `file_count`, `untagged_count`, `favorite_count`, `top_tags`. With `project_id` omitted (everything), also returns `by_project` breakdown. `include_token_total: true` stat()s every matching file on disk to compute a body-size estimate, measurably slower on large vaults; default false. `mode: 'whats_new'` = list files created or modified since a checkpoint (`since`, REQUIRED for this mode, ISO-8601 like `2025-01-15T00:00:00Z` or relative durations like `1h`/`7d`/`2w`; invalid formats throw); CAVEAT: hard-deleted files are NOT surfaced, only mtime-driven changes. `mode: 'hygiene'` = scan Knowledge Base files (`project_id IS NULL`, never physical repo files) for near-duplicate files, note-vs-dictionary semantic overlaps, and stale project-file references inside KB docs (plus chunk/embedding coverage stats). Note: stale-reference checks inspect each project's currently checked-out working tree / active git branch, which may diverge from `main` or other branches. Both modes: `project_id: null` = KB only; omit = everything. Read-only unless `backfill_embeddings: true` in hygiene mode.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "mode": {
@@ -1143,64 +1120,62 @@
             "description": "Which snapshot to return. 'whats_new' requires `since`; 'hygiene' inspects duplicates, dictionary overlaps, and stale project refs."
           },
           "project_id": {
+            "description": "Filter to a single project. Pass null for KB-only. Omit for everything.",
             "type": [
               "number",
               "null"
-            ],
-            "description": "Filter to a single project. Pass null for KB-only. Omit for everything."
+            ]
           },
           "top_tags": {
+            "description": "mode='stats' only: how many top tags to return (default 10)",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "maximum": 100,
-            "description": "mode='stats' only: how many top tags to return (default 10)"
+            "maximum": 100
           },
           "include_token_total": {
-            "type": "boolean",
-            "description": "mode='stats' only: if true, stat every matching file on disk to compute total est_tokens. Default false (cheap)."
+            "description": "mode='stats' only: if true, stat every matching file on disk to compute total est_tokens. Default false (cheap).",
+            "type": "boolean"
           },
           "since": {
-            "type": "string",
-            "description": "REQUIRED for mode='whats_new'. ISO 8601 timestamp or relative duration (e.g. \"1h\", \"7d\", \"2w\")."
+            "description": "REQUIRED for mode='whats_new'. ISO 8601 timestamp or relative duration (e.g. \"1h\", \"7d\", \"2w\").",
+            "type": "string"
           },
           "include_tags": {
-            "type": "boolean",
-            "description": "mode='whats_new' only: attach tags[] to each file. Default true."
+            "description": "mode='whats_new' only: attach tags[] to each file. Default true.",
+            "type": "boolean"
           },
           "limit": {
-            "type": "number",
-            "description": "mode='whats_new' or 'hygiene': max items returned."
+            "description": "mode='whats_new' or 'hygiene': max items returned.",
+            "type": "number"
           },
           "duplicate_threshold": {
+            "description": "mode='hygiene' only: cosine similarity threshold for near-duplicates (default 0.86).",
             "type": "number",
             "minimum": 0.5,
-            "maximum": 1,
-            "description": "mode='hygiene' only: cosine similarity threshold for near-duplicates (default 0.86)."
+            "maximum": 1
           },
           "overlap_threshold": {
+            "description": "mode='hygiene' only: cosine similarity threshold for note-vs-dictionary overlaps (default 0.78).",
             "type": "number",
             "minimum": 0.5,
-            "maximum": 1,
-            "description": "mode='hygiene' only: cosine similarity threshold for note-vs-dictionary overlaps (default 0.78)."
+            "maximum": 1
           },
           "include_journal": {
-            "type": "boolean",
-            "description": "mode='hygiene' only: include journal files in hygiene checks (default false)."
+            "description": "mode='hygiene' only: include journal files in hygiene checks (default false).",
+            "type": "boolean"
           },
           "include_dismissed": {
-            "type": "boolean",
-            "description": "mode='hygiene' only: include dismissed findings (default false)."
+            "description": "mode='hygiene' only: include dismissed findings (default false).",
+            "type": "boolean"
           },
           "backfill_embeddings": {
-            "type": "boolean",
-            "description": "mode='hygiene' only: lazily chunk and embed unindexed files before scanning (default false)."
+            "description": "mode='hygiene' only: lazily chunk and embed unindexed files before scanning (default false).",
+            "type": "boolean"
           }
         },
         "required": [
           "mode"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1210,6 +1185,7 @@
       "name": "tags_suggest",
       "description": "Propose tags for a file by mining the existing tag corpus via FTS: picks distinctive terms from the file (≥4 chars, stopword-filtered) and returns tags applied to other files that score high on those terms. No LLM, no network. Already-applied tags are excluded so the suggestions are net-new. Read-only; no side effects, auth, or rate limits. Returns `{file_id, path, existing_tags, suggestions: [{tag, score, sources}]}`. Empty suggestions = no distinctive terms or no overlap with the existing taxonomy yet, bootstrap with `tags_add` first. Default limit 10, max 50. Suggestions are NOT auto-applied.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
@@ -1217,17 +1193,15 @@
             "description": "File ID to suggest tags for"
           },
           "limit": {
+            "description": "Max suggestions to return (default 10)",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "maximum": 50,
-            "description": "Max suggestions to return (default 10)"
+            "maximum": 50
           }
         },
         "required": [
           "file_id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1237,6 +1211,7 @@
       "name": "files_diff_against_disk",
       "description": "Diagnose drift between one file's disk content and its FTS index. Status is one of `in_sync`, `diverged`, `disk_unreadable`, or `no_index_row`. On divergence returns sizes, line counts, the first divergent line number, and the disk vs index sample for that line: NOT a full diff (use `files_get_diff` for full diffs between commits). Read-only; no side effects, auth, or rate limits. Use when search results look stale; if status is `diverged` or `no_index_row`, run `projects_refresh_index` to fix.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
@@ -1246,9 +1221,7 @@
         },
         "required": [
           "file_id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1258,18 +1231,17 @@
       "name": "projects_refresh_index",
       "description": "Reconcile the FTS index against disk. For a project (`project_id` set), re-runs `discoverFiles`. For the KB (`project_id` null/omitted), walks `knowledge/`, ingests new .md files, reindexes any whose content hash drifted, and PRUNES rows for files no longer on disk. SIDE-EFFECTFUL: writes/updates/deletes file and FTS rows (the prune is destructive on stale index rows but never deletes files from disk). Idempotent, running twice is a near no-op. Skips files >5MB and standard junk dirs (`node_modules`, `.git`, `dist`, `build`, etc.). No external auth or rate limits. Returns `{scope, newly_indexed, refreshed, pruned}`. Use after editing files outside Kontexta, or when `files_diff_against_disk` reports drift.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project_id": {
+            "description": "Project ID. Pass null or omit to reindex the Knowledge Base.",
             "type": [
               "number",
               "null"
-            ],
-            "description": "Project ID. Pass null or omit to reindex the Knowledge Base."
+            ]
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1279,30 +1251,29 @@
       "name": "projects_map",
       "description": "Return a compact indented outline of folders, file titles, tags, and IDs in a single dense block: substantially fewer tokens than the equivalent `files_list` JSON for the same scope. Read-only; no side effects, auth, or rate limits. Capped at `max_lines` (default 5000); the response reports `est_tokens` and emits a `warning` field if it exceeds `KONTEXTA_PROJECT_TOKEN_WARN`. `project_id: null` = KB only; omit = everything. Defaults: include_tags=true, show_titles=true. Use to orient yourself in an unfamiliar vault or project; for keyword lookup use `files_search`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project_id": {
+            "description": "Restrict to a single project. Pass null for knowledge-base-only files. Omit for everything.",
             "type": [
               "number",
               "null"
-            ],
-            "description": "Restrict to a single project. Pass null for knowledge-base-only files. Omit for everything."
+            ]
           },
           "include_tags": {
-            "type": "boolean",
-            "description": "Append #tags inline. Default true. Set false to shrink the outline."
+            "description": "Append #tags inline. Default true. Set false to shrink the outline.",
+            "type": "boolean"
           },
           "show_titles": {
-            "type": "boolean",
-            "description": "Show file titles instead of filenames. Default true."
+            "description": "Show file titles instead of filenames. Default true.",
+            "type": "boolean"
           },
           "max_lines": {
-            "type": "number",
-            "description": "Hard cap on output lines (each line ≈ one folder or file). Default 5000."
+            "description": "Hard cap on output lines (each line ≈ one folder or file). Default 5000.",
+            "type": "number"
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1312,15 +1283,14 @@
       "name": "hands_list",
       "description": "List every Hands command tool currently registered, with project scope, tool name, danger level, confirmation flag, and description. Hands tools come from per-project `kontexta.json` files loaded at register time. Pass `schema: true` to instead get the complete `kontexta.json` authoring reference (JSON schema, validation rules, security guarantees, limitations, annotated example), a static document, unrelated to any specific registered hand. Read-only; no side effects, auth, or rate limits. Use the default list mode to discover what side-effectful project commands the agent is permitted to run; use `schema: true` when helping a user write or fix a `kontexta.json`; reload after editing one with `hands_reload`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "schema": {
-            "type": "boolean",
-            "description": "If true, return the kontexta.json authoring reference document instead of the registered-hands list. Default false."
+            "description": "If true, return the kontexta.json authoring reference document instead of the registered-hands list. Default false.",
+            "type": "boolean"
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1342,6 +1312,7 @@
       "name": "hands_confirm",
       "description": "Approve and EXECUTE a previously-issued Hands invocation by its single-use approval token. The token is returned by any confirm-required Hands tool; tokens expire after 60 seconds and CANNOT be reused. Side effect equals whatever the underlying Hand does: this can be highly destructive (running arbitrary shell commands, modifying files, etc.), so only call when the user has authorised the pending action. The token IS the auth (no external auth, no rate limits). Invalid, expired, or already-consumed tokens return an inert text response, NOT an error.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "token": {
@@ -1351,9 +1322,7 @@
         },
         "required": [
           "token"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1375,6 +1344,7 @@
       "name": "admin_set_machine_label",
       "description": "Set this machine's human-readable label (settings.machine_label). The label is how OTHER machines name conflict copies created from this one ('<filename> (from <label>).ext'), so pick something short and distinctive per machine (e.g. the machine's name or the user's workstation). Pass an empty string to clear it. Affects only conflict-copy naming; it does NOT change the stable machine_id that GIDs are keyed on. Returns the previous and new label.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "label": {
@@ -1385,9 +1355,7 @@
         },
         "required": [
           "label"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1409,25 +1377,25 @@
       "name": "conflicts_list",
       "description": "List sync conflicts in the local conflict registry (Phase 5 Conflict Manager). A conflict is recorded when the storage server delivers an operation for a file that was modified locally since the last sync (base_version drift); the canonical file is preserved and the remote version is forked to a '<filename> (from <machine_label>).<ext>' copy. Defaults to unresolved conflicts, newest first. Pass status='all' to include resolved, status='resolved' for the resolved history, and `limit` to cap the page. Returns {conflicts, count, unresolved}: `count` is the length of the returned list, `unresolved` is the global unresolved total (use it to decide whether there is anything to act on). Each conflict carries gid, file_path, conflict_path, origin, origin_label, base_version, server_seq, local_content, remote_content, diff, additions, deletions, status, resolution, resolved_at, created_at. Read-only; no side effects, auth, or rate limits. To inspect a single conflict use conflicts_get; to fix one use conflicts_resolve.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "status": {
+            "description": "Filter by resolution state. Defaults to 'unresolved'.",
             "type": "string",
             "enum": [
               "unresolved",
               "resolved",
               "all"
-            ],
-            "description": "Filter by resolution state. Defaults to 'unresolved'."
+            ]
           },
           "limit": {
+            "description": "Optional page size. Positive integer; omit for no cap.",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "description": "Optional page size. Positive integer; omit for no cap."
+            "maximum": 9007199254740991
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1437,6 +1405,7 @@
       "name": "conflicts_get",
       "description": "Fetch one sync conflict by its global ID (gid), for the Conflict Manager. Returns the full ConflictRecord including both content snapshots (local_content, the canonical file as it is on THIS machine, and remote_content, the version that arrived from the other machine), the unified line diff, addition/deletion counts, and the conflict copy's on-disk path. If there is no unresolved conflict for the gid it returns the most recent resolved one; returns an error if no conflict exists at all. gid is '<local_id>@<machine_id>' as reported by conflicts_list. Read-only; no side effects, auth, or rate limits. After reviewing the diff, resolve with conflicts_resolve.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "gid": {
@@ -1446,9 +1415,7 @@
         },
         "required": [
           "gid"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1458,6 +1425,7 @@
       "name": "conflicts_resolve",
       "description": "Resolve one sync conflict using one of 4 deterministic strategies (spec 1.7). `strategy`: 'keep-server' = accept the remote version, overwrite the canonical file, delete the conflict copy. 'keep-mine' = keep the local version, re-assert it to the server (version bump + outbox op), delete the conflict copy. 'keep-both' = keep the canonical file AND permanently retain the conflict copy as its own newly-tracked file (no outbox op is dropped; the copy is registered with a fresh gid). 'merged' = use your own `mergedContent` (REQUIRED for this strategy) as the new canonical content, push it, delete the conflict copy. Only acts on an UNRESOLVED conflict for the gid; if none exists it is an error. Returns {success, gid, strategy, resolvedAt, outboxOpId?, newFileGid?}. This is a write operation: it mutates the local file and may enqueue an outbound op for sync.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "gid": {
@@ -1475,16 +1443,14 @@
             "description": "Resolution strategy. See tool description for each behavior."
           },
           "mergedContent": {
-            "type": "string",
-            "description": "REQUIRED when strategy='merged': the full merged file content to write as the new canonical version. Ignored for all other strategies."
+            "description": "REQUIRED when strategy='merged': the full merged file content to write as the new canonical version. Ignored for all other strategies.",
+            "type": "string"
           }
         },
         "required": [
           "gid",
           "strategy"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1494,21 +1460,20 @@
       "name": "journal_distill",
       "description": "Run the distillation pipeline: read raw events since the high-water mark, group by topic, write mechanical markdown entries, advance high-water. Idempotent. Auto-provisions a project row for orphan slugs (e.g. `default`) that have no registered project yet.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project_slug": {
-            "type": "string",
-            "description": "Project slug to distill. Defaults to the current active project."
+            "description": "Project slug to distill. Defaults to the current active project.",
+            "type": "string"
           },
           "max_events": {
+            "description": "Maximum raw events to process per run (default 200, max 2000).",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "maximum": 2000,
-            "description": "Maximum raw events to process per run (default 200, max 2000)."
+            "maximum": 2000
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1518,15 +1483,14 @@
       "name": "journal_status",
       "description": "Report the journal backlog and high-water mark for a project.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project_slug": {
-            "type": "string",
-            "description": "Project slug to check. Defaults to the current active project."
+            "description": "Project slug to check. Defaults to the current active project.",
+            "type": "string"
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1536,22 +1500,21 @@
       "name": "journal_commit_upgrades",
       "description": "After dispatching subagents to upgrade mechanical journal entries to LLM-narrative, call this with the affected task slugs. Updates journal_meta.status_latest to mark the entries as upgraded.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "task_slugs": {
+            "minItems": 1,
             "type": "array",
             "items": {
               "type": "string"
             },
-            "minItems": 1,
             "description": "Task slugs whose entries were upgraded by subagents."
           }
         },
         "required": [
           "task_slugs"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1561,15 +1524,14 @@
       "name": "journal_housekeep",
       "description": "Run journal retention/archival for a project. Idempotent. Prunes old raw .jsonl files and archives cold tasks per the configured retention policy.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project_slug": {
-            "type": "string",
-            "description": "Project slug to housekeep. Defaults to the current active project."
+            "description": "Project slug to housekeep. Defaults to the current active project.",
+            "type": "string"
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1579,6 +1541,7 @@
       "name": "calendar_entities_add",
       "description": "SIDE-EFFECTFUL. Create a new tracked entity: any named thing you schedule events against (a server, a delivery van, a store location, a piece of equipment, a room, etc.). Not idempotent: a duplicate name (case-insensitive) throws. Returns `{entity}`. Use `calendar_entities_link` afterwards to record dependencies for conflict detection.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "name": {
@@ -1587,23 +1550,21 @@
             "description": "Unique display name for the entity (case-insensitive)."
           },
           "kind": {
-            "type": "string",
-            "description": "Freeform category, e.g. 'server', 'vehicle', 'location', 'equipment'."
+            "description": "Freeform category, e.g. 'server', 'vehicle', 'location', 'equipment'.",
+            "type": "string"
           },
           "notes": {
-            "type": "string",
-            "description": "Freeform notes."
+            "description": "Freeform notes.",
+            "type": "string"
           },
           "timezone": {
-            "type": "string",
-            "description": "Optional IANA timezone (e.g. 'Europe/Berlin') for display only, does not affect stored event times."
+            "description": "Optional IANA timezone (e.g. 'Europe/Berlin') for display only, does not affect stored event times.",
+            "type": "string"
           }
         },
         "required": [
           "name"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1613,48 +1574,49 @@
       "name": "calendar_entities_update",
       "description": "SIDE-EFFECTFUL. Patch an existing entity's fields, including `active` (set false to soft-retire it without losing its history). Idempotent per patch. Returns `{entity}`. For a hard delete see `calendar_entities_delete`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "id": {
             "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
             "description": "Entity id (from `calendar_entities_add` or `calendar_entities_list`)."
           },
           "name": {
+            "description": "New display name for the entity.",
             "type": "string",
-            "minLength": 1,
-            "description": "New display name for the entity."
+            "minLength": 1
           },
           "kind": {
+            "description": "Freeform category, e.g. 'server', 'vehicle', 'location'.",
             "type": [
               "string",
               "null"
-            ],
-            "description": "Freeform category, e.g. 'server', 'vehicle', 'location'."
+            ]
           },
           "notes": {
+            "description": "Freeform notes.",
             "type": [
               "string",
               "null"
-            ],
-            "description": "Freeform notes."
+            ]
           },
           "timezone": {
+            "description": "IANA timezone for display purposes (e.g. 'Europe/Berlin').",
             "type": [
               "string",
               "null"
-            ],
-            "description": "IANA timezone for display purposes (e.g. 'Europe/Berlin')."
+            ]
           },
           "active": {
-            "type": "boolean",
-            "description": "Set false to soft-retire the entity without losing history."
+            "description": "Set false to soft-retire the entity without losing history.",
+            "type": "boolean"
           }
         },
         "required": [
           "id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1664,18 +1626,19 @@
       "name": "calendar_entities_delete",
       "description": "DESTRUCTIVE. Permanently delete an entity AND cascade-delete every event and link attached to it. Not idempotent: deleting an unknown id throws. Returns `{success, deleted_events, deleted_links}`. To deactivate without losing history, use `calendar_entities_update` with `active: false` instead.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "id": {
             "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
             "description": "Entity id to delete."
           }
         },
         "required": [
           "id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1685,19 +1648,18 @@
       "name": "calendar_entities_list",
       "description": "Read-only; no side effects, auth, or rate limits. List tracked entities, each annotated with its outgoing and incoming dependency links. Returns `{entities, count}`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "active_only": {
-            "type": "boolean",
-            "description": "If true, exclude retired (active=false) entities."
+            "description": "If true, exclude retired (active=false) entities.",
+            "type": "boolean"
           },
           "kind": {
-            "type": "string",
-            "description": "Filter to entities with this exact `kind`."
+            "description": "Filter to entities with this exact `kind`.",
+            "type": "string"
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1707,6 +1669,7 @@
       "name": "calendar_entities_link",
       "description": "SIDE-EFFECTFUL. Create or update a directed dependency edge between two entities (e.g. \"A feeds B\"), or remove one with `remove: true`. Idempotent, upserts the label on repeat calls; removing an absent link is a no-op. Used by `calendar_events_conflicts`/`calendar_events_list` to flag overlaps across connected entities (one hop, either direction). Returns `{link}` or `{removed}`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "from": {
@@ -1718,20 +1681,18 @@
             "description": "Target entity, name (case-insensitive) or numeric id."
           },
           "label": {
-            "type": "string",
-            "description": "Freeform label for the relationship, e.g. 'feeds', 'depends on'."
+            "description": "Freeform label for the relationship, e.g. 'feeds', 'depends on'.",
+            "type": "string"
           },
           "remove": {
-            "type": "boolean",
-            "description": "If true, remove the link instead of creating/updating it."
+            "description": "If true, remove the link instead of creating/updating it.",
+            "type": "boolean"
           }
         },
         "required": [
           "from",
           "to"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1741,6 +1702,7 @@
       "name": "calendar_events_add",
       "description": "SIDE-EFFECTFUL. Add a one-off time window (downtime, maintenance, a delivery, a shift, an inspection, etc.) to an entity. NOT idempotent: calling this twice creates two events. `starts_at`/`ends_at` must be ISO 8601 with an explicit timezone (`Z` or `±HH:MM`), naive timestamps are rejected because their meaning would be ambiguous once stored as UTC. Returns `{event}`. Follow up with `calendar_events_conflicts` to check for overlaps.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "entity": {
@@ -1766,16 +1728,16 @@
             "description": "ISO 8601 timestamp with explicit timezone; must be after starts_at."
           },
           "notes": {
-            "type": "string",
-            "description": "Optional free-text notes about the event."
+            "description": "Optional free-text notes about the event.",
+            "type": "string"
           },
           "original_timezone": {
-            "type": "string",
-            "description": "IANA timezone the window was originally communicated in, for display."
+            "description": "IANA timezone the window was originally communicated in, for display.",
+            "type": "string"
           },
           "source": {
-            "type": "string",
-            "description": "Freeform provenance, e.g. 'email from ops team'."
+            "description": "Freeform provenance, e.g. 'email from ops team'.",
+            "type": "string"
           }
         },
         "required": [
@@ -1784,9 +1746,7 @@
           "title",
           "starts_at",
           "ends_at"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1796,61 +1756,62 @@
       "name": "calendar_events_update",
       "description": "SIDE-EFFECTFUL. Patch an existing event (move it, retitle it, re-home it to a different entity, etc.). The merged result is re-validated: shrinking `ends_at` below `starts_at` throws. Returns `{event}`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "id": {
             "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
             "description": "Event id."
           },
           "entity": {
-            "type": "string",
-            "description": "Move the event to a different entity, name or numeric id."
+            "description": "Move the event to a different entity, name or numeric id.",
+            "type": "string"
           },
           "type": {
+            "description": "Freeform event type, e.g. 'downtime', 'maintenance', 'delivery'.",
             "type": "string",
-            "minLength": 1,
-            "description": "Freeform event type, e.g. 'downtime', 'maintenance', 'delivery'."
+            "minLength": 1
           },
           "title": {
+            "description": "Short title for the event.",
             "type": "string",
-            "minLength": 1,
-            "description": "Short title for the event."
+            "minLength": 1
           },
           "starts_at": {
-            "type": "string",
-            "description": "ISO 8601 timestamp with explicit timezone."
+            "description": "ISO 8601 timestamp with explicit timezone.",
+            "type": "string"
           },
           "ends_at": {
-            "type": "string",
-            "description": "ISO 8601 timestamp with explicit timezone."
+            "description": "ISO 8601 timestamp with explicit timezone.",
+            "type": "string"
           },
           "notes": {
+            "description": "Optional free-text notes.",
             "type": [
               "string",
               "null"
-            ],
-            "description": "Optional free-text notes."
+            ]
           },
           "original_timezone": {
+            "description": "IANA timezone the window was originally communicated in, for display.",
             "type": [
               "string",
               "null"
-            ],
-            "description": "IANA timezone the window was originally communicated in, for display."
+            ]
           },
           "source": {
+            "description": "Freeform provenance, e.g. 'email from ops team'.",
             "type": [
               "string",
               "null"
-            ],
-            "description": "Freeform provenance, e.g. 'email from ops team'."
+            ]
           }
         },
         "required": [
           "id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1860,18 +1821,19 @@
       "name": "calendar_events_delete",
       "description": "DESTRUCTIVE. Delete one event by id. Idempotent: deleting an already-absent id is a no-op. Returns `{success, existed}`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "id": {
             "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
             "description": "Event id to delete."
           }
         },
         "required": [
           "id"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1881,36 +1843,36 @@
       "name": "calendar_events_list",
       "description": "Read-only; no side effects, auth, or rate limits. List events overlapping a window (half-open: an event ending exactly at `from` is excluded), optionally filtered by entity/type. Set `include_conflicts` to also run conflict detection over the same window and attach it. Returns `{events, count, conflicts?}`. For conflicts alone, prefer `calendar_events_conflicts`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "from": {
-            "type": "string",
-            "description": "Window start, ISO 8601 with explicit timezone."
+            "description": "Window start, ISO 8601 with explicit timezone.",
+            "type": "string"
           },
           "to": {
-            "type": "string",
-            "description": "Window end, ISO 8601 with explicit timezone."
+            "description": "Window end, ISO 8601 with explicit timezone.",
+            "type": "string"
           },
           "entity": {
-            "type": "string",
-            "description": "Filter to one entity, name or numeric id."
+            "description": "Filter to one entity, name or numeric id.",
+            "type": "string"
           },
           "type": {
-            "type": "string",
-            "description": "Filter to an exact event type."
+            "description": "Filter to an exact event type.",
+            "type": "string"
           },
           "limit": {
+            "description": "Max rows (default 500).",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "description": "Max rows (default 500)."
+            "maximum": 9007199254740991
           },
           "include_conflicts": {
-            "type": "boolean",
-            "description": "If true, also compute conflicts for `from`..`to` (both required when set) and include them in the response."
+            "description": "If true, also compute conflicts for `from`..`to` (both required when set) and include them in the response.",
+            "type": "boolean"
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1920,6 +1882,7 @@
       "name": "calendar_events_conflicts",
       "description": "Read-only; no side effects, auth, or rate limits. Report scheduling conflicts in a window: overlaps on the same entity (`overlap`), overlaps between linked entities one hop apart (`linked_overlap`), and gaps smaller than a minimum buffer (`insufficient_buffer`). Computed on demand, nothing is persisted. Buffer defaults to the `calendar.min_buffer_minutes` setting (0 = off); pass `buffer_minutes` to override for this call. Returns `{conflicts, count, buffer_minutes, events_considered}`. See also `calendar_events_list` with `include_conflicts`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "from": {
@@ -1931,21 +1894,20 @@
             "description": "Window end, ISO 8601 with explicit timezone."
           },
           "entity": {
-            "type": "string",
-            "description": "Scope to one entity (and its linked neighbors), name or numeric id."
+            "description": "Scope to one entity (and its linked neighbors), name or numeric id.",
+            "type": "string"
           },
           "buffer_minutes": {
+            "description": "Override the configured minimum gap between events, in minutes. 0 disables buffer checks.",
             "type": "integer",
             "minimum": 0,
-            "description": "Override the configured minimum gap between events, in minutes. 0 disables buffer checks."
+            "maximum": 9007199254740991
           }
         },
         "required": [
           "from",
           "to"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1955,6 +1917,7 @@
       "name": "calendar_export_ics",
       "description": "Read-only; no side effects, auth, or rate limits. Export events in a window as an RFC 5545 ICS calendar (UTC times, no VTIMEZONE needed) for import into Outlook/Calendar apps. Returns `{ics, event_count}` with the calendar text as a JSON string field.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "from": {
@@ -1966,20 +1929,18 @@
             "description": "Window end, ISO 8601 with explicit timezone."
           },
           "entity": {
-            "type": "string",
-            "description": "Filter to one entity, name or numeric id."
+            "description": "Filter to one entity, name or numeric id.",
+            "type": "string"
           },
           "calendar_name": {
-            "type": "string",
-            "description": "Calendar display name (X-WR-CALNAME). Defaults to 'Kontexta Calendar'."
+            "description": "Calendar display name (X-WR-CALNAME). Defaults to 'Kontexta Calendar'.",
+            "type": "string"
           }
         },
         "required": [
           "from",
           "to"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -1989,60 +1950,60 @@
       "name": "actions_list",
       "description": "Read-only; no side effects, auth, or rate limits. Harvest open or resolved action items (`- [ ]`, `TODO:`, `ACTION:`, `NEXT:`, `FIXME:`) and open questions (`OPEN QUESTION:`, `QUESTION:`, `TBD:`, `DECISION NEEDED:`, and bullets under Open Questions headings) across indexed Markdown files. Returns `{items, summary, facets}` with file provenance (`file_id`, `line`, `line_hash`, `owners`, `due_date`, `is_overdue`, `is_stale`).",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "project": {
-            "type": "string",
-            "description": "Optional project name, slug, numeric id, or 'kb' for Knowledge Base only."
+            "description": "Optional project name, slug, numeric id, or 'kb' for Knowledge Base only.",
+            "type": "string"
           },
           "tag": {
-            "type": "string",
-            "description": "Optional tag filter."
+            "description": "Optional tag filter.",
+            "type": "string"
           },
           "owner": {
-            "type": "string",
-            "description": "Optional @owner handle filter (with or without @)."
+            "description": "Optional @owner handle filter (with or without @).",
+            "type": "string"
           },
           "kind": {
+            "description": "Filter to action items or open questions.",
             "type": "string",
             "enum": [
               "action",
               "question"
-            ],
-            "description": "Filter to action items or open questions."
+            ]
           },
           "status": {
+            "description": "Status filter (defaults to 'open').",
             "type": "string",
             "enum": [
               "open",
               "done",
               "dismissed",
               "all"
-            ],
-            "description": "Status filter (defaults to 'open')."
+            ]
           },
           "include_journal": {
-            "type": "boolean",
-            "description": "Include journal/* entries (excluded by default)."
+            "description": "Include journal/* entries (excluded by default).",
+            "type": "boolean"
           },
           "stale_days": {
+            "description": "Threshold in days before an open item is flagged stale (default 14).",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "description": "Threshold in days before an open item is flagged stale (default 14)."
+            "maximum": 9007199254740991
           },
           "query": {
-            "type": "string",
-            "description": "Case-insensitive text filter across item text, file path, section, and tags."
+            "description": "Case-insensitive text filter across item text, file path, section, and tags.",
+            "type": "string"
           },
           "limit": {
+            "description": "Maximum items to return (default 500).",
             "type": "integer",
             "exclusiveMinimum": 0,
-            "maximum": 2000,
-            "description": "Maximum items to return (default 500)."
+            "maximum": 2000
           }
-        },
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        }
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -2052,21 +2013,24 @@
       "name": "actions_resolve",
       "description": "SIDE-EFFECTFUL. Complete, reopen, or answer a harvested action item or open question directly in its source Markdown file via `updateFile` (checked by `line_hash` so concurrent edits cannot modify the wrong line). Returns `{updated, file_id, line, previous_line, new_line, new_line_hash}`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "file_id": {
             "type": "integer",
             "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
             "description": "Source file id from `actions_list`."
           },
           "line": {
             "type": "integer",
             "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
             "description": "1-based line number from `actions_list`."
           },
           "line_hash": {
-            "type": "string",
-            "description": "Optional 12-char `line_hash` guard from `actions_list` to verify or relocate shifted lines."
+            "description": "Optional 12-char `line_hash` guard from `actions_list` to verify or relocate shifted lines.",
+            "type": "string"
           },
           "action": {
             "type": "string",
@@ -2078,17 +2042,15 @@
             "description": "Transition to apply: mark done, reopen, or record an answer."
           },
           "answer": {
-            "type": "string",
-            "description": "Resolution or answer text (required for action='answer'; optional note for 'complete')."
+            "description": "Resolution or answer text (required for action='answer'; optional note for 'complete').",
+            "type": "string"
           }
         },
         "required": [
           "file_id",
           "line",
           "action"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"
@@ -2098,6 +2060,7 @@
       "name": "actions_dismiss",
       "description": "SIDE-EFFECTFUL. Dismiss a harvested action/question `item_key` so it stays hidden from the default open queue without modifying the source note, or restore it with `dismiss: false`.",
       "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "item_key": {
@@ -2106,20 +2069,18 @@
             "description": "Stable `item_key` from `actions_list`."
           },
           "dismiss": {
-            "type": "boolean",
             "default": true,
-            "description": "True to dismiss; false to restore."
+            "description": "True to dismiss; false to restore.",
+            "type": "boolean"
           },
           "reason": {
-            "type": "string",
-            "description": "Optional dismissal note."
+            "description": "Optional dismissal note.",
+            "type": "string"
           }
         },
         "required": [
           "item_key"
-        ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        ]
       },
       "execution": {
         "taskSupport": "forbidden"

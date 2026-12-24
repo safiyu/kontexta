@@ -22,6 +22,10 @@
  *   KXTA_RELAY_ENROLL_SECRET  secret needed to create a brain (joining needs only the share id)
  *   KXTA_RELAY_ALLOW_OPEN_CREATE=1  dev only: create brains without a secret
  *   KXTA_RELAY_ALLOW_DEFAULT_PEPPER=1   allow the default pepper on a non-loopback bind
+ *   KXTA_RELAY_RATE_WINDOW_MS           rate-limit window in ms           (default 60000)
+ *   KXTA_RELAY_AUTH_FAIL_LIMIT          max auth failures per IP/window   (default 30; 0 disables)
+ *   KXTA_RELAY_JOIN_LIMIT               max /brains/join per IP/window    (default 30; 0 disables)
+ *   KXTA_RELAY_TRUST_PROXY=1            trust X-Forwarded-For / X-Real-IP (default off)
  *
  * The pepper is the one value a real deployment MUST override: token hashes
  * are bound to it, so a forgotten override means every client token on the
@@ -37,6 +41,7 @@ import { Hono } from "hono";
 import { openDatabase } from "./db/index.js";
 import { createOpsRouter } from "./routes/ops.js";
 import { createBrainsRouter } from "./routes/brains.js";
+import { RateLimiter } from "./rate-limit.js";
 import { DEFAULT_PEPPER } from "./auth.js";
 import { VERSION } from "./index.js";
 
@@ -77,6 +82,20 @@ function parsePort(raw: string | undefined, fallback: number): number {
   return Number.isInteger(n) && n > 0 && n <= 65535 ? n : fallback;
 }
 
+/** Parse a non-negative integer env var, falling back to `fallback` on any malformed value. */
+function parseNonNegativeInt(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
+/** Parse a positive integer env var, falling back to `fallback` on zero, negative, or malformed values. */
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
+
 /**
  * Build the full Hono application (router + top-level 404 + error handler).
  * Exported separately from `main` so a test or a different host (e.g. a
@@ -86,13 +105,24 @@ function parsePort(raw: string | undefined, fallback: number): number {
 export function createApp(db: ReturnType<typeof openDatabase>): Hono {
   const app = new Hono();
   const pepper = process.env.KXTA_RELAY_PEPPER || DEFAULT_PEPPER;
-  app.route("/", createOpsRouter(db, { pepper }));
+  const windowMs = parsePositiveInt(process.env.KXTA_RELAY_RATE_WINDOW_MS, 60_000);
+  const authFailLimit = parseNonNegativeInt(process.env.KXTA_RELAY_AUTH_FAIL_LIMIT, 30);
+  const joinLimit = parseNonNegativeInt(process.env.KXTA_RELAY_JOIN_LIMIT, 30);
+  const trustProxy = process.env.KXTA_RELAY_TRUST_PROXY === "1";
+
+  const authFailureLimiter = new RateLimiter({ limit: authFailLimit, windowMs });
+  const joinLimiter = new RateLimiter({ limit: joinLimit, windowMs });
+
+  app.route("/", createOpsRouter(db, { pepper, authFailureLimiter, trustProxy }));
   app.route(
     "/",
     createBrainsRouter(db, {
       pepper,
       enrollSecret: process.env.KXTA_RELAY_ENROLL_SECRET || "",
       allowOpenCreate: process.env.KXTA_RELAY_ALLOW_OPEN_CREATE === "1",
+      authFailureLimiter,
+      joinLimiter,
+      trustProxy,
     }),
   );
 

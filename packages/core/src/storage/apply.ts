@@ -26,12 +26,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { writeFileSync, mkdirSync, rmSync, existsSync, renameSync } from "node:fs";
 import { getDataDir } from "../util/paths.js";
-import { dirname, basename, resolve } from "node:path";
+import { dirname, basename, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import type { Database } from "../db/sqlite.js";
 import { parseOp, type Op } from "./op.js";
 import { getDatabase } from "../db/index.js";
-import { withLock, fileLockKey } from "../util/safety.js";
+import { assertAbsolutePathInside, withLock, fileLockKey } from "../util/safety.js";
 import { createRevision } from "../revisions/index.js";
 import { acquireSyncLock, releaseSyncLock, withSyncLock, type WithSyncLockOptions } from "./locks.js";
 import { addTags, removeTags, setFavorite, unregisterProject } from "../metadata/index.js";
@@ -47,7 +47,7 @@ import {
   deleteEvent,
 } from "../calendar/repository.js";
 import { upsertJournalMeta } from "../journal/repository.js";
-import { resolveSyncPath } from "./paths.js";
+import { isSyncablePath, resolveSyncPath } from "./paths.js";
 import { UnappliableOpError } from "./errors.js";
 import { registerPathConflict } from "./conflicts.js";
 import { isDailyJournalPath, mergeJournalInto } from "./journal-merge.js";
@@ -246,6 +246,28 @@ function parkIfPathTaken(op: Op, db: Database, path: string, content: string): b
   return true;
 }
 
+const ALLOWED_SYNC_ROOTS = new Set(["knowledge", "projects", "reports"]);
+
+/** Validate a strict child path inside an allowed sync subtree of the data dir (rejects root, control files, traversal, and symlinks). */
+function assertStrictDataDirPath(target: string): string {
+  const base = resolve(getDataDir());
+  let checked: string;
+  try {
+    checked = assertAbsolutePathInside(base, target);
+  } catch (err) {
+    throw new UnappliableOpError(`unsafe path in remote op: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (checked === base) {
+    throw new UnappliableOpError("remote op targets the data directory itself");
+  }
+  const rel = relative(base, checked);
+  const segments = rel.split(sep).filter(Boolean);
+  if (segments.length < 2 || !ALLOWED_SYNC_ROOTS.has(segments[0])) {
+    throw new UnappliableOpError(`remote op path outside allowed sync roots: ${rel}`);
+  }
+  return checked;
+}
+
 async function applyFileCreate(op: Op, db: Database): Promise<void> {
   const payload = op.payload as {
     path?: string;
@@ -263,7 +285,7 @@ async function applyFileCreate(op: Op, db: Database): Promise<void> {
   if (typeof payload.path !== "string" || !payload.path) {
     throw new Error(`applyRemoteOp: file.create missing path in payload for gid ${op.gid}`);
   }
-  const filePath = resolveSyncPath(payload.path, payload.rel_path);
+  const filePath = assertStrictDataDirPath(resolveSyncPath(payload.path, payload.rel_path));
   const projectId = localProjectId(db, payload.project_gid);
   if (parkIfPathTaken(op, db, filePath, typeof payload.content === "string" ? payload.content : "")) return;
   const content = typeof payload.content === "string" ? payload.content : "";
@@ -360,6 +382,7 @@ async function applyFileCreate(op: Op, db: Database): Promise<void> {
     }).immediate();
 
     // Write to disk for reference storage or when in knowledge/ (mirroring)
+    assertStrictDataDirPath(filePath);
     mkdirSync(dirname(filePath), { recursive: true });
     writeFileSync(filePath, content, "utf8");
   });
@@ -390,6 +413,7 @@ async function applyFileUpdate(op: Op, db: Database): Promise<void> {
       `applyRemoteOp: cannot apply file.update without path or existing file for gid ${op.gid}`,
     );
   }
+  assertStrictDataDirPath(targetPath);
 
   const content = typeof payload.content === "string" ? payload.content : "";
   const contentHash = payload.content_hash ?? computeHash(content);
@@ -444,6 +468,7 @@ async function applyFileUpdate(op: Op, db: Database): Promise<void> {
     }).immediate();
 
     // Write to disk after DB update (for reference project files or disk mirrors)
+    assertStrictDataDirPath(targetPath);
     mkdirSync(dirname(targetPath), { recursive: true });
     writeFileSync(targetPath, content, "utf8");
   });
@@ -455,11 +480,15 @@ async function applyFileDelete(op: Op, db: Database): Promise<void> {
     | undefined;
   if (!existing) return;
   await withLock(fileLockKey(existing.path), async () => {
+    const syncable = isSyncablePath(existing.path);
+    if (syncable) {
+      assertStrictDataDirPath(existing.path);
+    }
     db.transaction(() => {
       db.prepare("DELETE FROM files WHERE id = ?").run(existing.id);
       db.prepare("DELETE FROM fts_index WHERE rowid = ?").run(existing.id);
     }).immediate();
-    if (existsSync(existing.path)) {
+    if (syncable && existsSync(existing.path)) {
       try {
         rmSync(existing.path, { force: true });
       } catch {}
@@ -479,7 +508,7 @@ async function applyFileMove(op: Op, db: Database): Promise<void> {
     throw new Error(`applyRemoteOp: file.move requires 'from' and 'to' paths for gid ${op.gid}`);
   }
   const fromPath = resolveSyncPath(payload.from, payload.rel_from);
-  const toPath = resolveSyncPath(payload.to, payload.rel_to);
+  const toPath = assertStrictDataDirPath(resolveSyncPath(payload.to, payload.rel_to));
 
   const existing = db
     .prepare("SELECT id, path, storage_type FROM files WHERE gid = ?")
@@ -488,6 +517,10 @@ async function applyFileMove(op: Op, db: Database): Promise<void> {
 
   await withLock(fileLockKey(fromPath), async () => {
     await withLock(fileLockKey(toPath), async () => {
+      const canMoveDisk = existsSync(existing.path) && isSyncablePath(existing.path);
+      if (canMoveDisk) {
+        assertStrictDataDirPath(existing.path);
+      }
       if (existing) {
         db.prepare(`
           UPDATE files SET
@@ -499,7 +532,8 @@ async function applyFileMove(op: Op, db: Database): Promise<void> {
         `).run(toPath, payload.content_class ?? null, op.gid, existing.id);
       }
 
-      if (existsSync(existing.path)) {
+      if (canMoveDisk) {
+        assertStrictDataDirPath(toPath);
         try {
           mkdirSync(dirname(toPath), { recursive: true });
           renameSync(existing.path, toPath);
@@ -526,13 +560,9 @@ async function applyFolderDelete(op: Op, _db: Database): Promise<void> {
   }
 }
 
-/** Folder ops may only touch a strict subfolder of the data dir, never the data dir itself. */
+/** Folder ops may only touch a strict subfolder inside an allowed sync root, never the data dir or root itself. */
 function resolveFolderPath(payload: { path?: string; rel_path?: string }): string {
-  const target = resolveSyncPath(payload.path, payload.rel_path);
-  if (target === resolve(getDataDir())) {
-    throw new UnappliableOpError("folder op targets the data directory itself");
-  }
-  return target;
+  return assertStrictDataDirPath(resolveSyncPath(payload.path, payload.rel_path));
 }
 
 // ---------------------------------------------------------------------------

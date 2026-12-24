@@ -3,7 +3,7 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { mkdirSync, rmSync, existsSync, readFileSync, symlinkSync } from "node:fs";
+import { mkdirSync, rmSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createDatabase, closeDatabase, getDatabase } from "../src/db/index.js";
 import {
@@ -17,7 +17,7 @@ import {
   slugify,
   listProjectFolders,
 } from "../src/files/index.js";
-import { assertPathInside } from "../src/util/safety.js";
+import { assertAbsolutePathInside, assertPathInside } from "../src/util/safety.js";
 
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
@@ -480,5 +480,32 @@ describe("Path Safety (assertPathInside)", () => {
   });
   test("resolves valid paths", () => {
     expect(assertPathInside("/base", "sub/file.md")).toBe(join(resolve("/base"), "sub/file.md"));
+  });
+  test("rejects file symlink, dangling symlink, and directory symlink inside base", () => {
+    const base = mkdtempSync(join(tmpdir(), "kxta-safe-base-"));
+    const outside = mkdtempSync(join(tmpdir(), "kxta-safe-out-"));
+    try {
+      mkdirSync(join(base, "real"), { recursive: true });
+      const realTarget = join(outside, "secret.md");
+      symlinkSync(realTarget, join(base, "dangling.md"));
+      symlinkSync(outside, join(base, "dir-link"));
+
+      // Write target so file symlink is non-dangling
+      writeFileSync(realTarget, "top-secret", "utf8");
+      symlinkSync(realTarget, join(base, "file-link.md"));
+
+      expect(assertPathInside(base, "real/ok.md")).toBe(join(resolve(base), "real/ok.md"));
+      expect(() => assertPathInside(base, "file-link.md")).toThrow(/symlink/i);
+      expect(() => assertPathInside(base, "dangling.md")).toThrow(/symlink/i);
+      expect(() => assertPathInside(base, "dir-link/note.md")).toThrow(/symlink/i);
+
+      expect(assertAbsolutePathInside(base, join(base, "real/ok.md"))).toBe(join(resolve(base), "real/ok.md"));
+      expect(() => assertAbsolutePathInside(base, join(outside, "secret.md"))).toThrow(/escapes base directory/);
+      expect(() => assertAbsolutePathInside(base, join(base, "dir-link/note.md"))).toThrow(/symlink/i);
+      expect(() => assertAbsolutePathInside(base, join(base, "file-link.md"))).toThrow(/symlink/i);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

@@ -1,7 +1,7 @@
 import chokidar, { type FSWatcher } from "chokidar";
 import { getDatabase } from "../db/index.js";
 import { isIndexedFile, stripIndexedExt } from "../util/extensions.js";
-import { withLock, fileLockKey } from "../util/safety.js";
+import { assertAbsolutePathInside, withLock, fileLockKey } from "../util/safety.js";
 import { formatGid } from "../identity/gid.js";
 import { getMachineId } from "../identity/machine.js";
 import { enqueueOp } from "../storage/outbox.js";
@@ -25,6 +25,17 @@ export interface WatcherEvent {
 function isUnder(filePath: string, baseDir: string): boolean {
   const rel = path.relative(baseDir, filePath);
   return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+/** Reject symlinks and paths resolving outside rootDir. */
+function isSafeWatchedPath(filePath: string, rootDir: string): boolean {
+  try {
+    if (fs.lstatSync(filePath).isSymbolicLink()) return false;
+    assertAbsolutePathInside(rootDir, filePath);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -118,6 +129,7 @@ export function createFileWatcher(
       /\.kontexta-restore-\d+-\d+$/.test(p),
     persistent: true,
     ignoreInitial: true,
+    followSymlinks: false,
     awaitWriteFinish: { stabilityThreshold: 300, pollInterval: 100 },
   });
 
@@ -178,16 +190,22 @@ export function handleWatcherAdd(filePath: string, knowledgeDirs: string[]): voi
     if (existing) return;
 
     let projectId: number | null = null;
+    let matchedRoot: string | null = null;
     const projects = db.prepare("SELECT id, path FROM projects WHERE path IS NOT NULL").all() as { id: number, path: string }[];
     for (const p of projects) {
       if (isUnder(filePath, p.path)) {
         projectId = p.id;
+        matchedRoot = p.path;
         break;
       }
     }
 
-    const isKnowledge = knowledgeDirs.some((kd) => isUnder(filePath, kd));
-    if (projectId === null && !isKnowledge) return;
+    if (matchedRoot === null) {
+      const kd = knowledgeDirs.find((dir) => isUnder(filePath, dir));
+      if (kd) matchedRoot = kd;
+    }
+    if (matchedRoot === null) return;
+    if (!isSafeWatchedPath(filePath, matchedRoot)) return;
 
     const storageType = projectId !== null ? "reference" : "local";
 
@@ -304,8 +322,29 @@ export function handleWatcherUnlink(filePath: string): void {
 
 export function updateFileHash(filePath: string, knowledgeDirs: string[] = []): void {
   try {
+    try {
+      if (fs.lstatSync(filePath).isSymbolicLink()) return;
+    } catch {
+      return;
+    }
     const db = getDatabase();
     if (isUnresolvedConflictCopy(db, filePath)) return;
+
+    let matchedRoot: string | null = null;
+    const projects = db.prepare("SELECT path FROM projects WHERE path IS NOT NULL").all() as { path: string }[];
+    for (const p of projects) {
+      if (isUnder(filePath, p.path)) {
+        matchedRoot = p.path;
+        break;
+      }
+    }
+    if (matchedRoot === null) {
+      const kd = knowledgeDirs.find((dir) => isUnder(filePath, dir));
+      if (kd) matchedRoot = kd;
+    }
+    if (matchedRoot === null) return;
+    if (!isSafeWatchedPath(filePath, matchedRoot)) return;
+
     const content = fs.readFileSync(filePath, "utf-8");
     const hash = crypto.createHash("sha256").update(content).digest("hex");
     const file = db

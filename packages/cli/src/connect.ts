@@ -14,3 +14,19 @@ export async function runConnect(argv: string[], env: NodeJS.ProcessEnv = proces
   const r = spawnSync(process.execPath, [resolveConnectEntry(), ...argv], { stdio: 'inherit', env: { KONTEXTA_INSTALL_HINT: 'npm', ...env, KONTEXTA_VIA_CLI: '1' } });
   return r.status ?? 1;
 }
+
+export function runConnectCapture(
+  argv: string[],
+  env: NodeJS.ProcessEnv = process.env,
+): { status: number; stdout: string; stderr: string } {
+  const r = spawnSync(process.execPath, [resolveConnectEntry(), ...argv], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    encoding: 'utf8',
+    env: { KONTEXTA_INSTALL_HINT: 'npm', ...env, KONTEXTA_VIA_CLI: '1' },
+  });
+  return {
+    status: r.status ?? 1,
+    stdout: r.stdout ?? '',
+    stderr: r.stderr ?? '',
+  };
+}

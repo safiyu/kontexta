@@ -11,7 +11,7 @@ declare module "pdfmake" {
     existsSync(filename: string): boolean;
   }
   interface PdfMake {
-    virtualfs: VirtualFs;
+    sharedVirtualfs: VirtualFs;
     setFonts(fonts: Record<string, unknown>): void;
     createPdf(docDefinition: Record<string, unknown>): PdfMakeDoc;
   }

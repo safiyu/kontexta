@@ -8,6 +8,8 @@ import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { RULE_BLOCK_VERSION, closeDatabase, getDataDir, listFiles } from "kxta-core";
+import { DestructiveConfirmStore, isDestructiveTool } from "./destructive-confirm.js";
+import { assertToolAllowed } from "./tool-policy.js";
 
 process.env.KONTEXTA_CLI_MODE = "1";
 
@@ -22,8 +24,8 @@ Usage:
   kontexta calendar [--days N] [--conflicts]
   kontexta list [--json]
   kontexta schema <tool>
-  kontexta call <tool> [json-args | -]
-  kontexta batch                        (JSONL on stdin: {"tool":"...","args":{...}})
+  kontexta call <tool> [json-args | -] [--confirm <token>]
+  kontexta batch                        (JSONL on stdin: {"tool":"...","args":{...},"confirm":"..."})
   kontexta rules [--write [file]] [--cmd <prefix>]
   kontexta bundle [--out <path>] [--max-notes N]
 `;
@@ -103,7 +105,7 @@ const CORE_RULES = [
   "**Tag new KB files** at creation (`tags` on `files_create`, or `tags_add`). Diagrams must be `.mmd` via `files_create` with `format: \"mmd\"`.",
   "**Confirm Hands tokens within 60 seconds** with `call hands_confirm '{\"token\":\"...\"}'`. Tokens are persisted across stateless CLI calls.",
   "**Log decisions** with `{{CMD}} journal note \"...\"` and **topic pivots** with `{{CMD}} journal intent \"...\"`.",
-  "**Destructive or side-effectful tools** (`files_delete`, `folders_delete`, `files_restore`, `admin_commit_backup`, `hands_confirm`, ...) require user confirmation first.",
+  "**Destructive or side-effectful tools** (`files_delete`, `folders_delete`, `files_restore`, `resources_delete_report`, `calendar_entities_delete`, `calendar_events_delete`, `hands_confirm`, ...) require user confirmation first. In CLI mode, destructive tools return a 60s single-use token; re-run with `--confirm <token>` only after user approval.",
 ];
 
 export function renderRulesBlock(version: string, tools: Array<{ name: string; description?: string }>, cmd = "kontexta"): string {
@@ -193,6 +195,12 @@ async function withSession<T>(fn: (ctx: {
 
   await mod.server.connect(serverTransport);
   await client.connect(clientTransport);
+
+  const origCallTool = client.callTool.bind(client);
+  client.callTool = async (params: { name: string; arguments?: Record<string, unknown> }, ...extra: any[]) => {
+    assertToolAllowed(params.name);
+    return origCallTool(params, ...extra);
+  };
 
   try {
     return await fn({
@@ -529,24 +537,92 @@ async function dispatchToolCli(argv: string[]): Promise<number> {
   }
 
   if (cmd === "call") {
-    const toolName = rest[0];
+    let confirmToken: string | undefined;
+    const positionals: string[] = [];
+    for (let i = 0; i < rest.length; i++) {
+      const arg = rest[i];
+      if (arg === "--confirm") {
+        const next = rest[i + 1];
+        if (!next) {
+          process.stderr.write("--confirm requires a token\n");
+          return 1;
+        }
+        confirmToken = next;
+        i += 1;
+      } else if (arg.startsWith("--confirm=")) {
+        const val = arg.slice("--confirm=".length);
+        if (!val) {
+          process.stderr.write("--confirm requires a token\n");
+          return 1;
+        }
+        confirmToken = val;
+      } else {
+        positionals.push(arg);
+      }
+    }
+    const toolName = positionals[0];
     if (!toolName) {
       process.stderr.write("call needs a tool name\n");
       return 1;
     }
-    let raw = rest[1] ?? "{}";
+    assertToolAllowed(toolName);
+
+    let raw = positionals[1] ?? "{}";
+    if (confirmToken && isDestructiveTool(toolName) && positionals[1] !== undefined) {
+      process.stderr.write("Do not pass JSON args alongside --confirm; confirmation executes the stashed arguments\n");
+      return 1;
+    }
     if (raw === "-") {
       raw = await readStdin();
     }
     let parsed: Record<string, unknown>;
     try {
-      parsed = JSON.parse(raw || "{}");
+      const val = JSON.parse(raw || "{}");
+      if (val === null || typeof val !== "object" || Array.isArray(val)) {
+        process.stderr.write("invalid JSON args: expected a JSON object\n");
+        return 1;
+      }
+      parsed = val as Record<string, unknown>;
     } catch (e: any) {
       process.stderr.write(`invalid JSON args: ${e?.message ?? e}\n`);
       return 1;
     }
+
+    let finalArgs = parsed;
+    if (isDestructiveTool(toolName)) {
+      const store = new DestructiveConfirmStore({
+        persistPath: resolve(getDataDir(), "destructive-pending.json"),
+      });
+      if (!confirmToken) {
+        const { token } = store.stash(toolName, parsed);
+        print(
+          JSON.stringify(
+            {
+              status: "confirmation_required",
+              tool: toolName,
+              args: parsed,
+              confirm_token: token,
+              expires_in_seconds: 60,
+              message:
+                "Destructive tool requires explicit user confirmation. Re-run with --confirm <token> within 60 seconds.",
+              confirm_command: `kontexta call ${toolName} --confirm ${token}`,
+            },
+            null,
+            2,
+          ),
+        );
+        return 2;
+      }
+      const consumed = store.consume(confirmToken, toolName);
+      if (!consumed) {
+        process.stderr.write(`Invalid, expired, or mismatched confirmation token for ${toolName}\n`);
+        return 1;
+      }
+      finalArgs = consumed.args;
+    }
+
     return withSession(async ({ client }) => {
-      const res = await client.callTool({ name: toolName, arguments: parsed });
+      const res = await client.callTool({ name: toolName, arguments: finalArgs });
       print(resultText(res));
       return res.isError ? 1 : 0;
     });
@@ -557,8 +633,11 @@ async function dispatchToolCli(argv: string[]): Promise<number> {
     const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
     return withSession(async ({ client }) => {
       let failed = false;
+      const store = new DestructiveConfirmStore({
+        persistPath: resolve(getDataDir(), "destructive-pending.json"),
+      });
       for (const line of lines) {
-        let item: { tool?: string; args?: Record<string, unknown> };
+        let item: { tool?: string; args?: Record<string, unknown>; confirm?: string };
         try {
           item = JSON.parse(line);
         } catch (e: any) {
@@ -572,7 +651,39 @@ async function dispatchToolCli(argv: string[]): Promise<number> {
           continue;
         }
         try {
-          const res = await client.callTool({ name: item.tool, arguments: item.args ?? {} });
+          assertToolAllowed(item.tool);
+          let callArgs = item.args ?? {};
+          if (isDestructiveTool(item.tool)) {
+            if (!item.confirm) {
+              const { token } = store.stash(item.tool, callArgs);
+              failed = true;
+              print(
+                JSON.stringify({
+                  tool: item.tool,
+                  isError: true,
+                  status: "confirmation_required",
+                  confirm_token: token,
+                  expires_in_seconds: 60,
+                  text: `Destructive tool "${item.tool}" requires explicit user confirmation. Re-run with "confirm": "${token}" within 60 seconds.`,
+                }),
+              );
+              continue;
+            }
+            const consumed = store.consume(item.confirm, item.tool);
+            if (!consumed) {
+              failed = true;
+              print(
+                JSON.stringify({
+                  tool: item.tool,
+                  isError: true,
+                  text: `Invalid, expired, or mismatched confirmation token for ${item.tool}`,
+                }),
+              );
+              continue;
+            }
+            callArgs = consumed.args;
+          }
+          const res = await client.callTool({ name: item.tool, arguments: callArgs });
           const out = { tool: item.tool, isError: Boolean(res.isError), text: resultText(res) };
           failed = failed || out.isError;
           print(JSON.stringify(out));
@@ -649,6 +760,7 @@ async function dispatchToolCli(argv: string[]): Promise<number> {
         actionsSection = resultText(actionsRes) || "_Unavailable_";
       }
 
+      assertToolAllowed("files_list");
       const kbFiles = listFiles({ dataDir: getDataDir(), filters: { project_id: null, include_content: false } });
       const sorted = [...kbFiles].sort((a, b) => {
         const rank = (c: string | null) => (c === "dictionary" ? 0 : c === "note" ? 1 : 2);

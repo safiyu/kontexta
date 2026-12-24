@@ -11,7 +11,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, statSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -788,11 +788,28 @@ function assert(cond, msg) {
       assert(r3.skipped[0].reason === "outside_project", `expected outside_project, got ${JSON.stringify(r3)}`);
       assert(r3.transferred.length === 0, "must not transfer escape path");
 
-      // 6. Symlinks rejected
+      // 6. Symlinks rejected (both direct file symlink and regular file inside symlinked dir)
       writeFileSync(join(root, "REAL.md"), "real");
       symlinkSync(join(root, "REAL.md"), join(root, "LINK.md"));
       const r4 = await call("admin_transfer_agent_context", { project_id: projId, confirm: true, files: ["LINK.md"] });
       assert(r4.skipped[0].reason === "symlink", `expected symlink reject, got ${JSON.stringify(r4)}`);
+
+      const outsideDir = mkdtempSync(join(tmpdir(), "kxta-transfer-out-"));
+      try {
+        writeFileSync(join(outsideDir, "CLAUDE.md"), "secret");
+        symlinkSync(join(outsideDir, "CLAUDE.md"), join(outsideDir, "OUT_LINK.md"));
+        symlinkSync(outsideDir, join(root, "dir-link"));
+        const r5 = await call("admin_transfer_agent_context", { project_id: projId, confirm: true, files: ["dir-link/CLAUDE.md"] });
+        assert(r5.skipped[0].reason === "symlink", `expected symlink reject for symlinked dir child, got ${JSON.stringify(r5)}`);
+        const r6 = await call("admin_transfer_agent_context", {
+          project_id: projId,
+          confirm: true,
+          files: [join("..", relative(dirname(root), outsideDir), "OUT_LINK.md")],
+        });
+        assert(r6.skipped[0].reason === "outside_project", `expected outside_project for traversal to outside symlink, got ${JSON.stringify(r6)}`);
+      } finally {
+        rmSync(outsideDir, { recursive: true, force: true });
+      }
 
       rmSync(root, { recursive: true, force: true });
     });

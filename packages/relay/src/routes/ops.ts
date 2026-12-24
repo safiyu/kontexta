@@ -9,9 +9,10 @@
  * it orders ops, versions each (gid, kind family), parks losing ops as conflicts, and keeps the log forever.
  */
 
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type Database from "../db/sqlite.js";
 import { validateClientToken, DEFAULT_PEPPER } from "../auth.js";
+import { extractClientIp, type RateLimiter } from "../rate-limit.js";
 import { BrainStore, type NewOp } from "../store.js";
 import { VERSION } from "../index.js";
 
@@ -86,6 +87,8 @@ export type ValidatedOp = NewOp;
 export interface OpsRouterOptions {
   pepper?: string;
   defaultLimit?: number;
+  authFailureLimiter?: RateLimiter;
+  trustProxy?: boolean;
 }
 
 /** Resolve the bearer token to its brain and machine, or null. */
@@ -98,9 +101,33 @@ export function authenticate(
   return token ? validateClientToken(db, token, pepper) : null;
 }
 
+/** Check auth-failure rate limit before touching SQLite, and record failures. */
+export function authenticateWithRateLimit(
+  c: Context,
+  db: Database.Database,
+  pepper: string,
+  limiter: RateLimiter | undefined,
+  trustProxy = false,
+): { limited: true; retryAfterSeconds: number } | { limited: false; who: { brainId: number; machineId: string } | null } {
+  const ip = extractClientIp(c, trustProxy);
+  if (limiter) {
+    const check = limiter.check(ip);
+    if (!check.allowed) {
+      return { limited: true, retryAfterSeconds: check.retryAfterSeconds };
+    }
+  }
+  const who = authenticate(db, c.req.header("authorization"), pepper);
+  if (who === null) {
+    limiter?.consume(ip);
+  }
+  return { limited: false, who };
+}
+
 export function createOpsRouter(db: Database.Database, options: OpsRouterOptions = {}): Hono {
   const pepper = options.pepper ?? DEFAULT_PEPPER;
   const defaultLimit = Math.min(options.defaultLimit ?? DEFAULT_OPS_LIMIT, MAX_OPS_LIMIT);
+  const authFailureLimiter = options.authFailureLimiter;
+  const trustProxy = options.trustProxy === true;
   const store = new BrainStore(db);
   const router = new Hono();
 
@@ -109,7 +136,12 @@ export function createOpsRouter(db: Database.Database, options: OpsRouterOptions
   );
 
   router.get("/ops", (c) => {
-    const who = authenticate(db, c.req.header("authorization"), pepper);
+    const auth = authenticateWithRateLimit(c, db, pepper, authFailureLimiter, trustProxy);
+    if (auth.limited) {
+      c.header("Retry-After", String(auth.retryAfterSeconds));
+      return c.json({ error: "too many authentication failures" }, 429);
+    }
+    const who = auth.who;
     if (who === null) return c.json({ error: "unauthorized" }, 401);
     const params = parseGetOpsParams(c.req.query("since"), c.req.query("limit"), defaultLimit);
     if (params === null) return c.json({ error: "since/limit must be non-negative integers" }, 400);
@@ -124,7 +156,12 @@ export function createOpsRouter(db: Database.Database, options: OpsRouterOptions
   });
 
   router.post("/ops", async (c) => {
-    const who = authenticate(db, c.req.header("authorization"), pepper);
+    const auth = authenticateWithRateLimit(c, db, pepper, authFailureLimiter, trustProxy);
+    if (auth.limited) {
+      c.header("Retry-After", String(auth.retryAfterSeconds));
+      return c.json({ error: "too many authentication failures" }, 429);
+    }
+    const who = auth.who;
     if (who === null) return c.json({ error: "unauthorized" }, 401);
 
     let body: unknown;

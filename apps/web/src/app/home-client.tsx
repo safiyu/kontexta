@@ -125,6 +125,11 @@ export default function HomePage() {
       setWizardOpen(true);
       url.searchParams.delete("setup");
       changed = true;
+    } else if (setupParam === "profile") {
+      setWizardInitialStep(3);
+      setWizardOpen(true);
+      url.searchParams.delete("setup");
+      changed = true;
     }
 
     if (configureParam === "1") {

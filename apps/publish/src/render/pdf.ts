@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 const require = createRequire(import.meta.url);
 
 // Read DejaVu Sans TTF files as raw buffers once at module load time and register
-// them in pdfmake's virtualfs so routes bundled with Next.js never hit ENOENT on
+// them in pdfmake's sharedVirtualfs so routes bundled with Next.js never hit ENOENT on
 // standard-font or local font paths while keeping full Unicode arrow/checkmark coverage.
 const dejavuFontsDir = dirname(require.resolve("dejavu-fonts-ttf/ttf/DejaVuSans.ttf"));
 const DEJAVU_KEYS = {
@@ -24,14 +24,14 @@ const DEJAVU_MONO_KEYS = {
   italics: "dejavu-sans-mono-italics.ttf",
   bolditalics: "dejavu-sans-mono-bolditalics.ttf",
 };
-pdfMake.virtualfs.writeFileSync(DEJAVU_KEYS.normal, readFileSync(join(dejavuFontsDir, "DejaVuSans.ttf")));
-pdfMake.virtualfs.writeFileSync(DEJAVU_KEYS.bold, readFileSync(join(dejavuFontsDir, "DejaVuSans-Bold.ttf")));
-pdfMake.virtualfs.writeFileSync(DEJAVU_KEYS.italics, readFileSync(join(dejavuFontsDir, "DejaVuSans-Oblique.ttf")));
-pdfMake.virtualfs.writeFileSync(DEJAVU_KEYS.bolditalics, readFileSync(join(dejavuFontsDir, "DejaVuSans-BoldOblique.ttf")));
-pdfMake.virtualfs.writeFileSync(DEJAVU_MONO_KEYS.normal, readFileSync(join(dejavuFontsDir, "DejaVuSansMono.ttf")));
-pdfMake.virtualfs.writeFileSync(DEJAVU_MONO_KEYS.bold, readFileSync(join(dejavuFontsDir, "DejaVuSansMono-Bold.ttf")));
-pdfMake.virtualfs.writeFileSync(DEJAVU_MONO_KEYS.italics, readFileSync(join(dejavuFontsDir, "DejaVuSansMono-Oblique.ttf")));
-pdfMake.virtualfs.writeFileSync(DEJAVU_MONO_KEYS.bolditalics, readFileSync(join(dejavuFontsDir, "DejaVuSansMono-BoldOblique.ttf")));
+pdfMake.sharedVirtualfs.writeFileSync(DEJAVU_KEYS.normal, readFileSync(join(dejavuFontsDir, "DejaVuSans.ttf")));
+pdfMake.sharedVirtualfs.writeFileSync(DEJAVU_KEYS.bold, readFileSync(join(dejavuFontsDir, "DejaVuSans-Bold.ttf")));
+pdfMake.sharedVirtualfs.writeFileSync(DEJAVU_KEYS.italics, readFileSync(join(dejavuFontsDir, "DejaVuSans-Oblique.ttf")));
+pdfMake.sharedVirtualfs.writeFileSync(DEJAVU_KEYS.bolditalics, readFileSync(join(dejavuFontsDir, "DejaVuSans-BoldOblique.ttf")));
+pdfMake.sharedVirtualfs.writeFileSync(DEJAVU_MONO_KEYS.normal, readFileSync(join(dejavuFontsDir, "DejaVuSansMono.ttf")));
+pdfMake.sharedVirtualfs.writeFileSync(DEJAVU_MONO_KEYS.bold, readFileSync(join(dejavuFontsDir, "DejaVuSansMono-Bold.ttf")));
+pdfMake.sharedVirtualfs.writeFileSync(DEJAVU_MONO_KEYS.italics, readFileSync(join(dejavuFontsDir, "DejaVuSansMono-Oblique.ttf")));
+pdfMake.sharedVirtualfs.writeFileSync(DEJAVU_MONO_KEYS.bolditalics, readFileSync(join(dejavuFontsDir, "DejaVuSansMono-BoldOblique.ttf")));
 pdfMake.setFonts({ DejaVuSans: DEJAVU_KEYS, DejaVuSansMono: DEJAVU_MONO_KEYS });
 // Explicit deny-all resource policy: PDF rendering never fetches external URLs or reads arbitrary local paths.
 (pdfMake as any).setUrlAccessPolicy?.(() => false);

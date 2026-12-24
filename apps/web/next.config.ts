@@ -55,7 +55,11 @@ const kxtaPublishDir = join(dirname(require.resolve("kxta-publish/render/pdf")),
 const publishRequire = createRequire(join(kxtaPublishDir, "package.json"));
 const pdfmakeDir = dirname(publishRequire.resolve("pdfmake/package.json"));
 const pdfmakeRequire = createRequire(join(pdfmakeDir, "package.json"));
-const pdfkitDataDir = dirname(pdfmakeRequire.resolve("pdfkit/js/data/Helvetica.afm"));
+// pdfkit >= 0.21 dropped the standard-14 *.afm metrics (fonts are JS
+// modules now); data holds only ICC profiles. pdfmakeRequire.resolve("pdfkit")
+// resolves to pdfkit/js/pdfkit.js so dirname(...) is already pdfkit/js.
+const pdfkitDir = dirname(pdfmakeRequire.resolve("pdfkit"));
+const pdfkitDataDir = join(pdfkitDir, "data");
 // DejaVu Sans TTFs are read by kxta-publish/render/pdf via
 // `require.resolve("dejavu-fonts-ttf/ttf/DejaVuSans.ttf")`. Same tracer
 // story as the pdfkit .afm files: the read happens through a runtime
@@ -66,7 +70,7 @@ const dejavuTtfDir = dirname(publishRequire.resolve("dejavu-fonts-ttf/ttf/DejaVu
 // emits backslashes there, which glob engines treat as escape characters
 // (breaking the pattern and sending the matcher scanning outside the repo).
 const pdfkitDataGlob =
-  "./" + relative(configDir, pdfkitDataDir).split(sep).join("/") + "/*.afm";
+  "./" + relative(configDir, pdfkitDataDir).split(sep).join("/") + "/*.icc";
 const dejavuTtfGlob =
   "./" + relative(configDir, dejavuTtfDir).split(sep).join("/") + "/DejaVuSans*.ttf";
 

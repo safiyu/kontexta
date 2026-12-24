@@ -4,7 +4,7 @@
  */
 
 import { createHash } from "node:crypto";
-import simpleGit, { SimpleGit, LogResult } from "simple-git";
+import { simpleGit, SimpleGit, LogResult } from "simple-git";
 import { writeFileSync, existsSync, unlinkSync, renameSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -58,7 +58,13 @@ function gitFor(dir: string): SimpleGit {
   // allowUnsafeConfigPaths is required so simple-git's security plugin permits
   // GIT_CONFIG_GLOBAL pointing to /dev/null (Linux) or NUL (Windows) — the
   // paths we use in buildGitEnv() to isolate git from inaccessible runner configs.
-  return simpleGit(dir, { unsafe: { allowUnsafeConfigPaths: true } }).env(buildGitEnv() as any);
+  // v4's environment guard also requires naming every git-impacting env var we
+  // set in buildGitEnv() explicitly (GIT_TERMINAL_PROMPT/GIT_CONFIG_NOSYSTEM/
+  // GIT_CONFIG_GLOBAL) or the guard blocks the spawn.
+  return simpleGit(dir, {
+    unsafe: { allowUnsafeConfigPaths: true },
+    allowEnvironment: ["GIT_TERMINAL_PROMPT", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL"],
+  }).env(buildGitEnv() as any);
 }
 
 /**

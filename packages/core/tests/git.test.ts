@@ -7,7 +7,7 @@ import { mkdirSync, rmSync, existsSync, writeFileSync, readFileSync } from "node
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 import { platform } from "node:os";
-import simpleGit, { SimpleGit } from "simple-git";
+import { simpleGit, SimpleGit } from "simple-git";
 import { createDatabase, closeDatabase } from "../src/db/index.js";
 import {
   commitFile,
@@ -60,7 +60,7 @@ describe("Git Operations", () => {
     // Initialize git repository in TEST_DATA
     // unsafe.allowUnsafeConfigPaths required so simple-git's security plugin permits
     // GIT_CONFIG_GLOBAL in the env we pass.
-    const git: SimpleGit = simpleGit(TEST_DATA_DIR, { unsafe: { allowUnsafeConfigPaths: true } });
+    const git: SimpleGit = simpleGit(TEST_DATA_DIR, { unsafe: { allowUnsafeConfigPaths: true }, allowEnvironment: ["GIT_TERMINAL_PROMPT", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL"] });
     await git.env(isolatedEnv).init();
     await git.addConfig("user.email", "test@example.com");
     await git.addConfig("user.name", "Test User");
@@ -90,7 +90,7 @@ describe("Git Operations", () => {
     await commitFile(TEST_DATA_DIR, filePath, "Add test file");
 
     // Verify commit exists in git log
-    const git: SimpleGit = simpleGit(TEST_DATA_DIR, { unsafe: { allowUnsafeConfigPaths: true } });
+    const git: SimpleGit = simpleGit(TEST_DATA_DIR, { unsafe: { allowUnsafeConfigPaths: true }, allowEnvironment: ["GIT_TERMINAL_PROMPT", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL"] });
     const log = await git.log();
 
     expect(log.latest?.message).toBe("Add test file");

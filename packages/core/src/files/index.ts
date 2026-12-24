@@ -11,7 +11,7 @@ import { formatGid } from "../identity/gid.js";
 import { getMachineId } from "../identity/machine.js";
 import { commitFile, commitDelete } from "../git/index.js";
 import { createRevision } from "../revisions/index.js";
-import { assertPathInside, escapeLike, withLock, fileLockKey } from "../util/safety.js";
+import { assertAbsolutePathInside, assertPathInside, escapeLike, withLock, fileLockKey } from "../util/safety.js";
 import { profileRelPath, repairProfile } from "../profile/index.js";
 import { sanitizeHtml } from "../reports/sanitize.js";
 import { isIndexedFile } from "../util/extensions.js";
@@ -493,6 +493,26 @@ export async function updateFile(id: number, content: string, dataDir: string): 
   // so a chokidar `change` fired mid-write can't run its own UPDATE +
   // FTS rebuild interleaved with ours.
   return withLock(fileLockKey(fileRecord.path), async () => {
+  if (fileRecord.storage_type === "reference") {
+    try {
+      if (lstatSync(fileRecord.path).isSymbolicLink()) {
+        throw new Error(`Refusing to update symlink: ${fileRecord.path}`);
+      }
+    } catch (e: any) {
+      if (e?.code !== "ENOENT") throw e;
+    }
+    if (fileRecord.project_id === null) {
+      assertAbsolutePathInside(join(dataDir, "knowledge"), fileRecord.path);
+    } else {
+      const proj = db.prepare("SELECT path FROM projects WHERE id = ?").get(fileRecord.project_id) as
+        | { path: string | null }
+        | undefined;
+      if (!proj?.path) {
+        throw new Error(`Refusing to update reference file without owning project path: ${fileRecord.path}`);
+      }
+      assertAbsolutePathInside(proj.path, fileRecord.path);
+    }
+  }
   // Stash pre-existing content so we can restore the disk file if the DB
   // transaction below fails — otherwise the new bytes would sit on disk
   // under a row whose content_hash and FTS index still reflect the old
@@ -618,11 +638,12 @@ export async function deleteFile(id: number, dataDir?: string): Promise<void> {
   if (dataDir && file.storage_type === "reference") {
     const knowledgeRoot = resolve(dataDir, "knowledge");
     filePathResolved = isAbsolute(file.path) ? file.path : resolve(dataDir, file.path);
-    const inKnowledge =
+    const lexInKnowledge =
       filePathResolved === knowledgeRoot ||
       filePathResolved.startsWith(knowledgeRoot + sep);
 
-    if (file.project_id === null && inKnowledge) {
+    if (file.project_id === null && lexInKnowledge) {
+      assertAbsolutePathInside(knowledgeRoot, filePathResolved);
       try {
         if (existsSync(filePathResolved)) {
           unlinkSync(filePathResolved);
@@ -873,15 +894,7 @@ export function moveFile(id: number, newPath: string, dataDir?: string): FileRec
     allowedRoot = join(dataDir, "knowledge");
   }
   if (allowedRoot) {
-    // assertPathInside throws on traversal; the returned path is the
-    // canonicalised join. We pass newPath as a relative-style arg by
-    // computing the suffix the caller intended.
-    const rootResolved = resolve(allowedRoot);
-    const newResolved = resolve(newPath);
-    const rootWithSep = rootResolved.endsWith(sep) ? rootResolved : rootResolved + sep;
-    if (newResolved !== rootResolved && !newResolved.startsWith(rootWithSep)) {
-      throw new Error(`moveFile: destination escapes allowed root ${allowedRoot}: ${newPath}`);
-    }
+    assertAbsolutePathInside(allowedRoot, newPath);
   }
   if (!fileRecord.project_id && dataDir) {
     const knowledgeDir = resolve(dataDir, "knowledge");
@@ -900,6 +913,16 @@ export function moveFile(id: number, newPath: string, dataDir?: string): FileRec
 
   const oldPath = fileRecord.path;
   if (fileRecord.storage_type === "reference") {
+    try {
+      if (lstatSync(oldPath).isSymbolicLink()) {
+        throw new Error(`moveFile: refusing to move symlink: ${oldPath}`);
+      }
+    } catch (e: any) {
+      if (e?.code !== "ENOENT") throw e;
+    }
+    if (allowedRoot) {
+      assertAbsolutePathInside(allowedRoot, oldPath);
+    }
     if (newPath !== oldPath && existsSync(newPath)) {
       throw new Error(`moveFile: destination already exists: ${newPath}`);
     }

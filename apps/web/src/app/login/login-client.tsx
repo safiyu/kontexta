@@ -5,7 +5,13 @@ import { useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import { AnimatedLogo } from "@/components/layout/animated-logo";
 
-export function LoginClient({ isSetupRequired }: { isSetupRequired: boolean }) {
+export function LoginClient({
+  isSetupRequired,
+  setupTarget,
+}: {
+  isSetupRequired: boolean;
+  setupTarget?: "profile";
+}) {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [bypassIps, setBypassIps] = useState("127.0.0.1, localhost");
@@ -40,9 +46,8 @@ export function LoginClient({ isSetupRequired }: { isSetupRequired: boolean }) {
         throw new Error(data.error || `Authentication failed (${res.status})`);
       }
 
-      // Use router.push for clean navigation.
-      // After first-time setup, include ?setup=1 so the first-run wizard opens.
-      router.push(isSetupRequired ? "/?setup=1" : "/");
+      // Preserve ?setup=profile when coming from `kontexta setup`; otherwise default to ?setup=1 on first-time setup.
+      router.push(setupTarget === "profile" ? "/?setup=profile" : isSetupRequired ? "/?setup=1" : "/");
     } catch (err: any) {
       setError(err.message || "An unexpected error occurred. Check browser console.");
     } finally {

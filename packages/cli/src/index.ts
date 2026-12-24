@@ -18,6 +18,8 @@ const TOOL_COMMANDS = new Set([
 const HELP = `kontexta — one-click local dashboard + MCP server + no-MCP CLI
 
 Usage:
+  kontexta setup [--mode auto|mcp|skill] [--no-mcp|--skill] [--agent a,b] [--no-start] [--no-open] [--yes]
+                                     Guided first-time onboarding (detect agents, MCP/Skill, open dashboard)
   kontexta start                     Boot dashboard + MCP on port 23002 (or $PORT)
   kontexta mcp                       Run stdio MCP server (for AI client config)
   kontexta doctor [--skill]          Print environment (and skill bridge) diagnostics
@@ -99,6 +101,10 @@ Direct No-MCP Tool Commands (zero Python, zero daemon):
   if (arg === 'skill') {
     const { runSkill } = await import('./skill.js');
     process.exit(await runSkill(process.argv.slice(3)));
+  }
+  if (arg === 'setup') {
+    const { runSetup } = await import('./setup.js');
+    process.exit(await runSetup(process.argv.slice(3)));
   }
   if (arg === 'start') {
     const { runStart } = await import('./start.js');

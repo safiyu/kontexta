@@ -48,6 +48,31 @@ export function FirstRunWizard({ open, onClose, initialStep = 1, onSaved }: Firs
     setStep(initialStep);
     setError(null);
     setShowMoreProfile(false);
+    if (initialStep === 3) {
+      let cancelled = false;
+      (async () => {
+        try {
+          const res = await fetch("/api/profile");
+          if (!res?.ok) return;
+          const data = await res.json().catch(() => null);
+          if (!cancelled && data?.exists && data?.sections && typeof data.sections === "object") {
+            setSections((prev) => ({
+              name: typeof data.sections.name === "string" ? data.sections.name : prev.name,
+              role: typeof data.sections.role === "string" ? data.sections.role : prev.role,
+              vision: typeof data.sections.vision === "string" ? data.sections.vision : prev.vision,
+              roadmap: typeof data.sections.roadmap === "string" ? data.sections.roadmap : prev.roadmap,
+              preferences: typeof data.sections.preferences === "string" ? data.sections.preferences : prev.preferences,
+              sessionCodingStyle: typeof data.sections.sessionCodingStyle === "string" ? data.sections.sessionCodingStyle : prev.sessionCodingStyle,
+              teamMembersAndRoles: typeof data.sections.teamMembersAndRoles === "string" ? data.sections.teamMembersAndRoles : prev.teamMembersAndRoles,
+              notes: typeof data.sections.notes === "string" ? data.sections.notes : prev.notes,
+            }));
+          }
+        } catch {
+          // Best-effort prefill; leave empty defaults when unavailable
+        }
+      })();
+      return () => { cancelled = true; };
+    }
   }, [open, initialStep]);
 
   const agents = state?.agents ?? [];

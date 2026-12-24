@@ -7,8 +7,15 @@ import { LoginClient } from "@/app/login/login-client";
 
 export const dynamic = "force-dynamic";
 
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ setup?: string }>;
+}) {
   ensureDbInitialized();
+
+  const sp = await searchParams;
+  const setupTarget = sp?.setup === "profile" ? "profile" : undefined;
 
   let passwordHash: string | null = null;
   try {
@@ -25,10 +32,10 @@ export default async function LoginPage() {
     // Only skip login if they are authenticated AND have NOT explicitly locked.
     const isExplicitlyLocked = !!reqCookies.get("kontexta_locked")?.value;
     if (!isExplicitlyLocked && checkAuth(req)) {
-      redirect("/");
+      redirect(setupTarget === "profile" ? "/?setup=profile" : "/");
     }
   }
 
   const isSetupRequired = !passwordHash;
-  return <LoginClient isSetupRequired={isSetupRequired} />;
+  return <LoginClient isSetupRequired={isSetupRequired} setupTarget={setupTarget} />;
 }
